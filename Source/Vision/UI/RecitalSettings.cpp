@@ -37,12 +37,12 @@ namespace Recital
 {
 static TSharedRef<SWidget> Switch(FTest Read, FAction Click)
 {
-	static const FSlateRoundedBoxBrush Pill(FLinearColor::White, FVector4(13,3,13,3));
-	static const FSlateRoundedBoxBrush Dot(FLinearColor::White, FVector4(10,2,10,2));
+	static const FSlateRoundedBoxBrush Pill(FLinearColor::White, 13.f);
+	static const FSlateRoundedBoxBrush Dot(FLinearColor::White, 10.f);
 	const auto Slide = MakeShared<FGlide>(), Tint = MakeShared<FGlide>();
 	const auto Left = [Read, Slide]() { return FMath::Max(.001f, Slide->To(Read() ? 1.f : 0.f, 18.f)); };
 	return SNew(SLiveButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false)
-		.ContentPadding(1.f).OnClicked_Lambda([Click](){ Click(); return FReply::Handled(); })
+		.ContentPadding(FMargin(4, 7)).OnClicked_Lambda([Click](){ Click(); return FReply::Handled(); })
 		[
 			SNew(SBox).WidthOverride(52).HeightOverride(26)
 			[
@@ -124,6 +124,7 @@ TSharedRef<SWidget> URecitalSettings::RebuildWidget()
 void URecitalSettings::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
+	PageScroll.Reset();
 	Frame.Reset();
 }
 
@@ -230,7 +231,7 @@ void URecitalSettings::Refresh()
 	for (int32 Index : {2,1,0,5,4,6,3,7,8,9})
 	{
 		const bool Here = Index==Page;
-		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; Renaming=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
+		auto Tab = Button(Pages[Index], [this,Index](){ if (Page == Index) return; Page=Index; PendingDelete=-1; Renaming=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
 		Tab->SetContent(SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(37)[Glyph(Icons[Index],15,Here ? Brass : Mist)]]
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(Pages[Index],13,Here ? Brass : Ivory,Here)]);
@@ -273,28 +274,23 @@ void URecitalSettings::Refresh()
 		+SHorizontalBox::Slot().AutoWidth()[Slider(NM->Studio.MasterVolume,0,1,.01f,100,TEXT("%"),[NM](){ NM->ApplyVolume(); NM->QueueSave(); })]];
 	Content->AddSlot().AutoHeight()[Rule()];
 	auto Body = SNew(SVerticalBox);
-	Content->AddSlot().FillHeight(1).Padding(0,12,0,0)[SNew(SScrollBox)
-		+SScrollBox::Slot().Padding(0,0,12,3)[Body]];
-	// Rows of a page that was just opened come in one after another.
-	const bool bArrive = ShownPage != Page;
+	if (PageScroll && ShownPage >= 0) PageOffsets.Add(ShownPage, PageScroll->GetScrollOffset());
 	ShownPage = Page;
-	auto Order = MakeShared<int32>(0);
-	const auto Enter = [bArrive, Order](TSharedRef<SWidget> Widget) -> TSharedRef<SWidget>
+	PageScroll = Recital::PanelScroll();
+	PageScroll->AddSlot().Padding(0,0,12,3)[Body];
+	PageScroll->SetScrollOffset(PageOffsets.FindRef(Page));
+	Content->AddSlot().FillHeight(1).Padding(0,12,0,0)[PageScroll.ToSharedRef()];
+	auto Row = [Body](const TCHAR* Caption,TSharedRef<SWidget> Control)
 	{
-		if (!bArrive || *Order > 14) return Widget;
-		return SNew(SArrive).Delay(.018f * (*Order)++)[Widget];
-	};
-	auto Row = [Body, Enter](const TCHAR* Caption,TSharedRef<SWidget> Control)
-	{
-		Body->AddSlot().AutoHeight()[Enter(SNew(SBox).HeightOverride(58)
+		Body->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(58)
 			[SNew(SHorizontalBox)
 				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(Caption)]
-				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Control]])];
+				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Control]]];
 		Body->AddSlot().AutoHeight()[Rule()];
 	};
-	auto Hint = [Body, Enter](const TCHAR* Info)
+	auto Hint = [Body](const TCHAR* Info)
 	{
-		Body->AddSlot().AutoHeight().Padding(0,13)[Enter(SNew(STextBlock).Font(Recital::UI(11)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Info)))];
+		Body->AddSlot().AutoHeight().Padding(0,13)[SNew(STextBlock).Font(Recital::UI(11)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Info))];
 	};
 	auto Toggle = [Row, Apply](const TCHAR* Caption, bool& Value)
 	{
@@ -316,7 +312,7 @@ void URecitalSettings::Refresh()
 	// effects are deliberately outside this section; the regular view never glows.
 	const auto Score = [&]()
 	{
-		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Sheet Appearance (Shared)"),20,Brass))];
+		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Label(TEXT("Sheet Appearance (Shared)"),20,Brass)];
 		Hint(TEXT("Changes here apply to both the main sheet and cinematic score. Only cinematic mode adds light effects."));
 		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
 			[&Look](){return (Look.ScoreNotes + 1) % 3;}, [&Look,Apply](int32 I){Look.SetScoreNotes((I + 2) % 3); Apply();}));
@@ -368,7 +364,7 @@ void URecitalSettings::Refresh()
 	};
 	const auto CinemaScoreEffects = [&]()
 	{
-		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Light on the Page (Cinematic Only)"),20,Brass))];
+		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Label(TEXT("Light on the Page (Cinematic Only)"),20,Brass)];
 		Row(TEXT("Attack glow"), Slider(Look.NoteGlow,0,2,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Full glow on marked attacks"), Look.bFullGlow);
 		Row(TEXT("Full glow strength"), Slider(Look.FullGlow,.2f,2,.05f,100,TEXT("%"),Apply));
@@ -441,7 +437,7 @@ void URecitalSettings::Refresh()
 	}
 	else if (Page == 2)
 	{
-		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,16,0,4)[Enter(Label(Name,20,Brass))]; };
+		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,16,0,4)[Label(Name,20,Brass)]; };
 		// Speed lives in the transport. It is shown here so that the page is complete, not changed in two places.
 		Row(TEXT("Speed"), SNew(STextBlock).Font(Recital::UI(13,true)).ColorAndOpacity(Brass).Text_Lambda([NM]()
 		{
@@ -492,7 +488,7 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Spark brightness"),Slider(Look.SparkLevel,.1f,2,.05f,100,TEXT("%"),Apply));
 		Row(TEXT("Spark fade"),Slider(Look.SparkTail,.1f,2,.05f,1,TEXT(" s"),Apply,2));
 		Toggle(TEXT("Reflected light"), Look.bBounce);
-		Body->AddSlot().AutoHeight().Padding(0,16,0,4)[Enter(Label(TEXT("Interface"),20,Brass))];
+		Body->AddSlot().AutoHeight().Padding(0,16,0,4)[Label(TEXT("Interface"),20,Brass)];
 		// Applied by the HUD to every panel and the header at once, and saved with the other settings.
 		Row(TEXT("Text and UI size"), Slider(NM->Studio.UIScale,.8f,1.5f,.05f,100,TEXT("%"),[NM](){ NM->QueueSave(); }));
 		Row(TEXT("Animated controls"), Switch([NM](){return NM->Studio.bMotion;},[NM](){NM->Studio.bMotion=!NM->Studio.bMotion; NM->QueueSave();}));
@@ -618,7 +614,7 @@ void URecitalSettings::Refresh()
 		Hint(TEXT("Set a hand to 0% to practise it yourself. Hands that play back on the Playback page does the same in one click."));
 		Row(TEXT("Autosave recorded takes"),Switch([NM](){return NM->Studio.bSaveTakes;},[NM](){NM->Studio.bSaveTakes=!NM->Studio.bSaveTakes; NM->QueueSave();}));
 		auto Browse = Button(TEXT("Open a take"),[HUD](){ HUD->ToggleSettings(); HUD->ChooseScore(false,true); });
-		Browse->SetEnabled(TAttribute<bool>::CreateLambda([HUD,NM](){ return !HUD->IsImporting() && !NM->IsRecording(); }));
+		Browse->SetEnabled(TAttribute<bool>::CreateLambda([NM](){ return !NM->IsRecording(); }));
 		Row(TEXT("Performance     Ctrl + S"),SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth().Padding(0,0,7,0)[Browse]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save MIDI"),[NM](){NM->SaveMidi();})]);

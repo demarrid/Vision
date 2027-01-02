@@ -90,12 +90,12 @@ void SKitButton::Construct(const FArguments& A)
 		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,A._Label.Get().IsEmpty()?0:T::S8,0)
 			[SNew(STextBlock).Text_Lambda([Glyph=A._IconGlyph]{return FText::FromString(Glyph.Get(FString()));}).Font(Icon(bStrong?T::S24:T::Name)).ColorAndOpacity_Lambda([this,Glyph=A._IconGlyph]()->FSlateColor {if(bStrong)return bQuiet?Options->Theme.Copper:Options->Theme.Base;return (Glyph.Get(FString())==TEXT("\uE7C8")||Glyph.Get(FString())==TEXT("\uE71A"))?Options->Theme.Coral:Options->Theme.Ivory;})];
 	}
-	Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(STextBlock).Text(A._Label).Font((Options->bSettingsControls||A._MusicLabel)?SettingsControlFont():Font(T::Body)).ColorAndOpacity_Lambda([this]()->FSlateColor
+	Row->AddSlot().FillWidth(1).VAlign(VAlign_Center)
+		[SNew(STextBlock).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text(A._Label).Font((Options->bSettingsControls||A._MusicLabel)?SettingsControlFont():Font(T::Body)).ColorAndOpacity_Lambda([this]()->FSlateColor
 		{ return bStrong&&!bQuiet?Options->Theme.Base:(State==EState::Disabled?Options->Theme.Ash:Options->Theme.Ivory); })];
 	if(!A._Detail.IsEmpty())
     {
-        Row->AddSlot().FillWidth(1)[SNew(SBox)];
+
         Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S8,0,0,0)
             [SNew(STextBlock).Text(A._Detail).Font(Font()).ColorAndOpacity_Lambda([this]()->FSlateColor{return Options->Theme.Ash;})];
     }
@@ -127,7 +127,7 @@ void SKitButton::Construct(const FArguments& A)
 FLinearColor SKitButton::Fill() const
 {
 	const FTheme& P=Options->Theme;
-	if(bStrong&&!bQuiet) return FMath::Lerp(P.Copper,P.Ivory,HoverShare*.4f);
+	if(bStrong&&!bQuiet) return FMath::Lerp(FMath::Lerp(P.Copper,P.Ivory,HoverShare*.32f),P.Copper*.72f,DownShare);
 	const FLinearColor Base=bQuiet?FLinearColor::Transparent:(State==EState::Chosen||Chosen.Get())?P.Well:P.Raised;
 	return FMath::Lerp(FMath::Lerp(Base,P.Hover,HoverShare),P.Well,DownShare);
 }
@@ -145,7 +145,6 @@ EActiveTimerReturnType SKitButton::Advance(double Now,float Delta)
 	{ return bNo?Target:FMath::FInterpConstantTo(V,Target,Delta,1.f/Duration); };
 	HoverShare=Step(HoverShare,H,bOver?T::HoverIn:T::HoverOut);
 	DownShare=Step(DownShare,D,T::Release);
-	if(Inner) Inner->SetRenderTransform(FSlateRenderTransform(FVector2f(0,Options->Motion==EMotion::Full?DownShare*T::PressTravel:0)));
 	if(Pulse>=0 && (Options->Motion!=EMotion::Full||Now-Pulse>=T::StringTime))Pulse=-1.;
 	Invalidate(EInvalidateWidgetReason::Paint);
 	if(HoverShare==H&&DownShare==D&&Pulse<0){bTimer=false;return EActiveTimerReturnType::Stop;}

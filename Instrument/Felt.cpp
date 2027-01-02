@@ -5,6 +5,7 @@ using namespace juce;
 // The VST3 shell. All of the sound is in Engine.h, Stage.h and Patches.h.
 class Felt final : public AudioProcessor {
     felt::Engine engine;
+    AudioParameterFloat* master = nullptr;
     std::array<AudioParameterFloat*,felt::SoundCount> knobs{};
 public:
     Felt(): AudioProcessor(BusesProperties().withOutput("Stereo",AudioChannelSet::stereo(),true)) {
@@ -16,6 +17,8 @@ public:
             const auto& p=felt::soundParams()[i];
             addParameter(knobs[i]=new AudioParameterFloat(ParameterID(p.name,1),p.name,NormalisableRange<float>(p.low,p.high),p.neutral));
         }
+        // Playback gain belongs to the host, independent of saved piano voicing.
+        addParameter(master = new AudioParameterFloat(ParameterID("Playback gain",1),"Playback gain",0.f,1.f,1.f));
     }
     void hear() {
         felt::Sound s;
@@ -28,11 +31,12 @@ public:
         engine.sound(s);
     }
     bool isBusesLayoutSupported(const BusesLayout& l) const override {return l.getMainOutputChannelSet()==AudioChannelSet::stereo();}
-    void prepareToPlay(double sr,int) override {engine.prepare(sr); hear();}
+    void prepareToPlay(double sr,int) override {engine.prepare(sr); engine.setMaster(master->get(),0); hear();}
     void releaseResources() override {}
     void processBlock(AudioBuffer<float>& b,MidiBuffer& events) override {
         ScopedNoDenormals guard;
         hear();
+        engine.setMaster(master->get(),b.getNumSamples());
         int at=0;
         const int n=b.getNumSamples();
         auto until=[&](int next) {

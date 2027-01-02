@@ -567,6 +567,7 @@ void UMainMenuWidget::NativeConstruct()
 			}
 		}
 		if (FParse::Param(FCommandLine::Get(),TEXT("ProbeControls"))) ProbeControls();
+		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeLibrary"))) ShowSections(true);
 		int32 Tab = 0;
 		if (FParse::Value(FCommandLine::Get(), TEXT("ProbeSettings="), Tab))
 		{
@@ -616,6 +617,23 @@ void UMainMenuWidget::NativeConstruct()
 		FParse::Value(FCommandLine::Get(), TEXT("ProbeScore="), Probe))
 	{
 		ImportScore(Probe);
+		FString Queued;
+		if (FParse::Value(FCommandLine::Get(), TEXT("ProbeQueue="), Queued))
+		{
+			ImportScore(Queued);
+			FTimerHandle Check;
+			GetWorld()->GetTimerManager().SetTimer(Check, FTimerDelegate::CreateWeakLambda(this, [this, Probe, Queued]()
+			{
+				auto* NM = GetNoteManager();
+				const bool bPreserved = NM && Loaded.Source == Probe && ReadyScores.Num() == 1
+					&& ReadyScores[0].Section.Source == Queued && !IsImporting() && ImportQueue.IsEmpty();
+				const bool bEnded = NM && NM->HasFinished() && NM->GetPosition() == NM->GetDuration();
+				if (bPreserved) OpenReady(ReadyScores[0].Score);
+				UE_LOG(LogTemp, Display, TEXT("Import queue check %s, playhead capped %s"),
+					bPreserved && Loaded.Source == Queued && ReadyScores.IsEmpty() ? TEXT("passed") : TEXT("failed"),
+					bEnded ? TEXT("yes") : TEXT("no"));
+			}), 6.f, false);
+		}
 		// -ProbeReader shows the reader card, and -ProbeReaderOpen also answers it.
 		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeReaderOpen"))) ReaderCard->Confirm();
 		// -ProbeSheet=folder writes the engraved lines there and quits.
@@ -628,7 +646,17 @@ void UMainMenuWidget::NativeConstruct()
 void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 {
 	Super::NativeTick(MyGeometry, DeltaTime);
-	if (auto* NM = GetNoteManager()) UpdateRelease(*NM);
+	if (auto* NM = GetNoteManager())
+	{
+		UpdateRelease(*NM);
+		// A dismissed reader prompt, a failure or a cancellation also frees the slot.
+		if (!ImportQueue.IsEmpty() && !IsReaderBusy() && !NM->IsRecording() && OpenPanels() == Vision::EPanel::None)
+		{
+			const FScoreSection Next = ImportQueue[0];
+			ImportQueue.RemoveAt(0);
+			BeginReading(Next, true);
+		}
+	}
 
 	// The piano that Vision listens to, in words, as it is plugged in and out.
 	if (TxtDeviceStatus)
@@ -675,8 +703,8 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 	{
 		const bool Recording = NM->IsRecording();
 		// Files cannot be opened while a take is being recorded. The buttons stay where they are.
-		BtnImportScore->SetIsEnabled(!Recording && !bImporting);
-		BtnSections->SetIsEnabled(!Recording && !bImporting);
+		BtnImportScore->SetIsEnabled(!Recording);
+		BtnSections->SetIsEnabled(!Recording);
 		BtnStartRecord->SetIsEnabled(!bImporting && (Recording || !NM->bMatching));
 		BtnPlaybackMode->SetIsEnabled(NM->HasPerformance() && !Recording);
 		const int32 Mode = Recording ? 2 : NM->GetMode() == EVisionMode::Playback ? 1 : 0;
@@ -764,13 +792,12 @@ void UMainMenuWidget::SetBadge(int32 Which, const FString& Words, FLinearColor T
 
 void UMainMenuWidget::OnPlaybackModeClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager(); NM && NM->HasPerformance() && !NM->IsRecording() && NM->GetMode() != EVisionMode::Playback)
-	{
-		if (NM->bCinema) ToggleCinema();
-		// The piece waits at the top. Space starts it.
-		NM->Seek(0.);
-		Toast(TEXT("Playback: the piece waits at the beginning."), EVisionToast::Info, Vision::Hint(TEXT("Play"), Vision::EAction::PlayPause), TEXT("Mode"));
-	}
+	auto* NM = GetNoteManager();
+	if (!NM || NM->IsRecording()) return;
+	if (!NM->HasPerformance()) { ChooseScore(false); return; }
+	if (NM->bCinema) ToggleCinema();
+	if (!NM->IsPlayingBack()) NM->StartPlayback();
+	else Toast(TEXT("Already playing"), EVisionToast::Info);
 }
 
 void UMainMenuWidget::OnRecordClicked()
@@ -1116,8 +1143,7 @@ void UMainMenuWidget::ShowSections(bool bShow, bool bUseLoaded)
 void UMainMenuWidget::ChooseScore(bool bSections, bool bTakes)
 {
 #if PLATFORM_WINDOWS
-	if (bImporting) return;
-	PauseForPicker();
+	if (!bImporting) PauseForPicker();
 	OPENFILENAMEW Ofn;
 	wchar_t FilePath[4096] = { 0 };
 	ZeroMemory(&Ofn, sizeof(Ofn));
@@ -1151,8 +1177,7 @@ void UMainMenuWidget::ChooseScore(bool bSections, bool bTakes)
 	}
 #else
 	// No PDF here yet: neither reader has been made to run outside Windows.
-	if (bImporting) return;
-	PauseForPicker();
+	if (!bImporting) PauseForPicker();
 	FString Folder;
 	if (bTakes)
 	{
@@ -1179,9 +1204,42 @@ void UMainMenuWidget::ImportScore(const FString& Path)
 	ImportSection(Whole);
 }
 
+static bool SameRange(const FScoreSection& A, const FScoreSection& B)
+{
+	return FPaths::IsSamePath(A.Source, B.Source) && A.FirstPage == B.FirstPage && A.LastPage == B.LastPage
+		&& A.FirstBar == B.FirstBar && A.LastBar == B.LastBar && A.StartAt == B.StartAt && A.EndAt == B.EndAt;
+}
+
 void UMainMenuWidget::ImportSection(const FScoreSection& Section)
 {
-	if (bImporting) return;
+	if (auto* NM = GetNoteManager(); NM && NM->HasPerformance() && !Loaded.Source.IsEmpty() && SameRange(Loaded, Section)
+		&& bImporting)
+	{
+		bBackgroundRead = true;
+		OnPlaybackModeClicked();
+		return;
+	}
+	for (const auto& Ready : ReadyScores)
+		if (SameRange(Ready.Section, Section)) { OpenReady(Ready.Score); return; }
+	if (IsReaderBusy() || !ImportQueue.IsEmpty())
+	{
+		if ((bImporting && SameRange(Reading, Section)) || ImportQueue.ContainsByPredicate(
+			[&Section](const FScoreSection& Item) { return SameRange(Item, Section); }))
+		{
+			Toast(TEXT("This score is already being read or queued."), EVisionToast::Info);
+			return;
+		}
+		ImportQueue.Add(Section);
+		Toast(FString::Printf(TEXT("Queued %s (#%d)"), *Section.GetName(), ImportQueue.Num()), EVisionToast::Info);
+		return;
+	}
+	BeginReading(Section, false);
+}
+
+void UMainMenuWidget::BeginReading(const FScoreSection& Section, bool bBackground)
+{
+	Reading = Section;
+	bBackgroundRead = bBackground;
 	// Renders without a player open the score at once, unless they are there to check the card.
 	const bool bNoPlayer = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && !FParse::Param(FCommandLine::Get(), TEXT("ProbeReader")) && !FParse::Param(FCommandLine::Get(), TEXT("ProbeReaderOpen"));
 	if (Section.IsPdf() && !bNoPlayer) ReaderCard->Ask(Section);
@@ -1202,17 +1260,15 @@ void UMainMenuWidget::CancelImport()
 
 void UMainMenuWidget::StartImport(const FScoreSection& Section)
 {
-	if (bImporting) return;
-	PauseForPicker();
+	if (bImporting) { ImportSection(Section); return; }
+	if (!bBackgroundRead) PauseForPicker();
 	bImporting = true;
 	const auto Token = MakeShared<TAtomic<bool>>(false);
 	ImportCancel = Token;
-	const bool bPdf = Section.IsPdf();
-	BtnImportScore->SetIsEnabled(false);
 	BtnStartRecord->SetIsEnabled(false);
 	ClearPassingToasts();
 	ReaderCard->Show(Section);
-	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<UMainMenuWidget>(this), Section, bPdf, Token]()
+	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<UMainMenuWidget>(this), Section, Token]()
 	{
 		FParsedScore Parsed = USheetMusicParser::ParseSection(Section, [Weak, Token](const FString& Step, float Share)
 		{
@@ -1221,7 +1277,7 @@ void UMainMenuWidget::StartImport(const FScoreSection& Section)
 				if (UMainMenuWidget* Menu = Weak.Get(); Menu && !Token->Load()) Menu->ReaderCard->Update(Step, Share);
 			});
 		}, &Token.Get());
-		AsyncTask(ENamedThreads::GameThread, [Weak, Section, bPdf, Token, Score = MoveTemp(Parsed)]()
+		AsyncTask(ENamedThreads::GameThread, [Weak, Section, Token, Score = MoveTemp(Parsed)]() mutable
 		{
 			UMainMenuWidget* Menu = Weak.Get();
 			if (!Menu || Token->Load()) return;
@@ -1242,51 +1298,76 @@ void UMainMenuWidget::StartImport(const FScoreSection& Section)
 				UE_LOG(LogTemp, Warning, TEXT("[Vision] Score parse error: %s"), *Score.ErrorMessage);
 				return;
 			}
-			if (UNoteManagerSubsystem* NM = Menu->GetNoteManager())
+			auto* NM = Menu->GetNoteManager();
+			if (Menu->bBackgroundRead || (NM && (NM->IsPlayingBack() || NM->IsRecording())))
 			{
-				if (NM->IsRecording()) NM->StopRecording();
-				// A backdrop may be chosen before the score. Only timing is piece-specific.
-				++Menu->MediaJob;
-				NM->bMatching = false;
-				for (auto* Clip : {&Menu->Film, &Menu->Track}) if (Clip->bMatched) Menu->OpenClip(*Clip, FString(), false);
-				Menu->MediaStatus = Menu->MediaName();
-				NM->SetSource(Section.Source, Section.FirstPage, Score.CutBars, bPdf && Section.Reader == 0);
-				NM->LoadParsedScore(Score);
-				Menu->SheetMusic->Title = Section.GetName();
-				Menu->Loaded = Section;
-				Menu->LoadedBars = Score.SourceBars;
-				Menu->LoadedCut = Score.CutBars;
-				Menu->LoadedNumber = Score.FirstNumber;
-				// Show the first page and the first notes, ready to fall.
-				NM->Seek(0.);
-				UE_LOG(LogTemp, Display, TEXT("Score loaded: %d notes, %.1f BPM"), Score.Notes.Num(), Score.BPM);
-#if !UE_BUILD_SHIPPING
-				if (FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")))
-				{
-					if (FParse::Param(FCommandLine::Get(),TEXT("ProbeSaveStudio"))) NM->SaveMidi();
-					if (FParse::Param(FCommandLine::Get(),TEXT("ProbeSwitching"))) Menu->ProbeSwitching();
-					if (FParse::Param(FCommandLine::Get(),TEXT("ProbeBook"))) Menu->ProbeBook();
-					if (FParse::Param(FCommandLine::Get(),TEXT("ProbeGuided"))) { NM->Look.Practice=1; NM->ApplyPreferences(); }
-					if (FParse::Param(FCommandLine::Get(),TEXT("ProbeLoop")))
-					{
-						NM->Seek(.25); NM->SetLoopPoint(false);
-						NM->Seek(1.75); NM->SetLoopPoint(true);
-						NM->Seek(.25);
-					}
-				}
-				FString Clip;
-				if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && FParse::Value(FCommandLine::Get(), TEXT("ProbeMedia="), Clip))
-					Menu->OpenMedia(Clip, FParse::Param(FCommandLine::Get(), TEXT("ProbeMatch")));
-				if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) &&
-					!NM->bMatching && FParse::Param(FCommandLine::Get(), TEXT("ProbePlayback"))) NM->StartPlayback();
-#endif
-				Menu->Toast(FString::Printf(TEXT("Opened %s: %d notes."), *Section.GetName(), Score.Notes.Num()), EVisionToast::Success,
-					Vision::Hint(TEXT("Play"), Vision::EAction::PlayPause), TEXT("Import"));
-				if (!Score.Warning.IsEmpty()) Menu->Toast(Score.Warning, EVisionToast::Warning);
-				else if (bPdf) Menu->Toast(TEXT("The notes were read from a picture of the page, so a few may be wrong."), EVisionToast::Warning);
+				Menu->ReadyScores.Add(FReadyScore{Section, MakeShared<FParsedScore>(MoveTemp(Score))});
+				Menu->Toast(Section.GetName() + TEXT(" is ready. Open it from Library."), EVisionToast::Success);
+				UE_LOG(LogTemp, Display, TEXT("Queued score ready: %s"), *Section.GetName());
+				return;
 			}
+			Menu->OpenParsed(Section, Score);
 		});
 	});
+}
+
+void UMainMenuWidget::OpenReady(const TSharedPtr<const FParsedScore>& Score)
+{
+	const int32 Index = ReadyScores.IndexOfByPredicate([&Score](const FReadyScore& Item) { return Item.Score == Score; });
+	if (Index == INDEX_NONE) return;
+	if (auto* NM = GetNoteManager(); !NM || NM->IsRecording()) return;
+	const FReadyScore Ready = ReadyScores[Index];
+	ReadyScores.RemoveAt(Index);
+	if (bImporting) bBackgroundRead = true;
+	PauseForPicker();
+	OpenParsed(Ready.Section, *Ready.Score);
+}
+
+void UMainMenuWidget::OpenParsed(const FScoreSection& Section, const FParsedScore& Score)
+{
+	const bool bPdf = Section.IsPdf();
+	if (UNoteManagerSubsystem* NM = GetNoteManager())
+	{
+		// A backdrop may be chosen before the score. Only timing is piece-specific.
+		++MediaJob;
+		NM->bMatching = false;
+		for (auto* Clip : {&Film, &Track}) if (Clip->bMatched) OpenClip(*Clip, FString(), false);
+		MediaStatus = MediaName();
+		NM->SetSource(Section.Source, Section.FirstPage, Score.CutBars, bPdf && Section.Reader == 0);
+		NM->LoadParsedScore(Score);
+		SheetMusic->Title = Section.GetName();
+		Loaded = Section;
+		LoadedBars = Score.SourceBars;
+		LoadedCut = Score.CutBars;
+		LoadedNumber = Score.FirstNumber;
+		// Show the first page and the first notes, ready to fall.
+		NM->Seek(0.);
+		UE_LOG(LogTemp, Display, TEXT("Score loaded: %d notes, %.1f BPM"), Score.Notes.Num(), Score.BPM);
+#if !UE_BUILD_SHIPPING
+		if (FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")))
+		{
+			if (FParse::Param(FCommandLine::Get(),TEXT("ProbeSaveStudio"))) NM->SaveMidi();
+			if (FParse::Param(FCommandLine::Get(),TEXT("ProbeSwitching"))) ProbeSwitching();
+			if (FParse::Param(FCommandLine::Get(),TEXT("ProbeBook"))) ProbeBook();
+			if (FParse::Param(FCommandLine::Get(),TEXT("ProbeGuided"))) { NM->Look.Practice=1; NM->ApplyPreferences(); }
+			if (FParse::Param(FCommandLine::Get(),TEXT("ProbeLoop")))
+			{
+				NM->Seek(.25); NM->SetLoopPoint(false);
+				NM->Seek(1.75); NM->SetLoopPoint(true);
+				NM->Seek(.25);
+			}
+		}
+		FString Clip;
+		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && FParse::Value(FCommandLine::Get(), TEXT("ProbeMedia="), Clip))
+			OpenMedia(Clip, FParse::Param(FCommandLine::Get(), TEXT("ProbeMatch")));
+		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) &&
+			!NM->bMatching && FParse::Param(FCommandLine::Get(), TEXT("ProbePlayback"))) NM->StartPlayback();
+#endif
+		Toast(FString::Printf(TEXT("Opened %s: %d notes."), *Section.GetName(), Score.Notes.Num()), EVisionToast::Success,
+			Vision::Hint(TEXT("Play"), Vision::EAction::PlayPause), TEXT("Import"));
+		if (!Score.Warning.IsEmpty()) Toast(Score.Warning, EVisionToast::Warning);
+		else if (bPdf) Toast(TEXT("The notes were read from a picture of the page, so a few may be wrong."), EVisionToast::Warning);
+	}
 }
 
 // ---------------------------------------------------------------------------

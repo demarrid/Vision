@@ -367,6 +367,8 @@ private:
 	void SendAhead();
 	void AdvancePlayback(double Song);
 	void ShowPlaybackBars();
+	double RollPosition() const;
+	double RollEndTime = 0.;
 	void ShowLiveBars();
 	void ResetLiveClock();
 	double LiveTime() const;

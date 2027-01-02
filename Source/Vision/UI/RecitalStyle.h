@@ -9,21 +9,15 @@
 namespace Recital
 {
 inline FLinearColor Color(const TCHAR* Hex) { return FLinearColor::FromSRGBColor(FColor::FromHex(Hex)); }
-inline const FLinearColor Ink = Color(TEXT("211923"));
-inline const FLinearColor Panel = Color(TEXT("362938"));
-inline const FLinearColor Line = Color(TEXT("625063"));
-inline const FLinearColor Ivory = Color(TEXT("FFF3D8"));
-inline const FLinearColor Brass = Color(TEXT("FFB37E"));
-inline const FLinearColor Mist = Color(TEXT("D1BCC8"));
-inline const FLinearColor Jade = Color(TEXT("C7DE99"));
-/**
- * Behind a control under the mouse. Line (625063) is too light for Mist or Brass text on it (4.1 to 1),
- * so hovered faces use this, which keeps every text colour above 5 to 1.
- * Checked pairs, at 4.5 to 1 or more: Ivory, Brass, Mist, Jade and Coral (FF948B) on Ink, Panel, the
- * button faces 473447 and 673948, the transport 2B202E and HoverFace; Ink on Ivory, Brass and Jade.
- * Line is for strokes and edges only, never for text.
- */
-inline const FLinearColor HoverFace = Color(TEXT("54414F"));
+inline const FLinearColor Ink = Color(TEXT("16181D"));
+inline const FLinearColor Panel = Color(TEXT("20232A"));
+inline const FLinearColor Line = Color(TEXT("444955"));
+inline const FLinearColor Ivory = Color(TEXT("F4EFE6"));
+inline const FLinearColor Brass = Color(TEXT("F0AC80"));
+inline const FLinearColor Mist = Color(TEXT("BCC1CC"));
+inline const FLinearColor Jade = Color(TEXT("93D1AC"));
+// Keep secondary text legible on hovered controls.
+inline const FLinearColor HoverFace = Color(TEXT("303541"));
 
 /** A face from Content/Fonts. Every one there may be given away with Vision, and its licence lies beside it. */
 inline TSharedRef<const FCompositeFont> Face(const TCHAR* Name)

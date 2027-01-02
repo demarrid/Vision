@@ -33,11 +33,9 @@ private:
 	int32 Renaming = -1;
 	FString NewName;
 	bool bRestore = false;
-	/** The page last built, so that only a new one moves in. */
+	TSharedPtr<class SScrollBox> PageScroll;
+	TMap<int32, float> PageOffsets;
 	int32 ShownPage = -1;
-public:
-	void Arrive() { ShownPage = -1; }
-private:
 	TSharedRef<SWidget> PresetBrowser(class UNoteManagerSubsystem* NM);
 	void SavePreset(class UNoteManagerSubsystem* NM);
 	/** The page "Updates & extras", in RecitalRelease.cpp. */

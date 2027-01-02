@@ -438,24 +438,31 @@ void UNoteManagerSubsystem::UpdateRoll()
 	else ShowLiveBars();
 }
 
+double UNoteManagerSubsystem::RollPosition() const
+{
+	// Only the piano keeps moving after the transport stops at the last beat.
+	return bFinished && !bScrubbing ? Position + FMath::Max(0., ClockNow() - RollEndTime) * PlaybackRate : Position;
+}
+
 void UNoteManagerSubsystem::ShowPlaybackBars()
 {
+	const double RollTime = RollPosition();
 	const double Ahead = (RollTopZ - RollKeyZ) / NoteBarSpeed;
-	const int32 First = Algo::UpperBound(PlaybackRollEnds, Position - (Look.bRise ? Ahead : Look.SparkTail));
+	const int32 First = Algo::UpperBound(PlaybackRollEnds, RollTime - (Look.bRise ? Ahead : Look.SparkTail));
 	TSet<int32> Now;
-	for (int32 i = First; i < PlaybackRoll.Num() && PlaybackRoll[i].Start < Position + Ahead; ++i)
+	for (int32 i = First; i < PlaybackRoll.Num() && PlaybackRoll[i].Start < RollTime + Ahead; ++i)
 	{
 		FRollNote& Note = PlaybackRoll[i];
 		if (Look.bRise)
 		{
-			if (Note.Start > Position) break;
-			if (Note.End < Position - Ahead) continue;
-			ShowBar(Note, Position - Note.End, Position - Note.Start, Position - Note.Start, Position - Note.End);
+			if (Note.Start > RollTime) break;
+			if (Note.End < RollTime - Ahead) continue;
+			ShowBar(Note, RollTime - Note.End, RollTime - Note.Start, RollTime - Note.Start, RollTime - Note.End);
 		}
 		else
 		{
-			if (Note.End < Position - Look.SparkTail) continue;
-			ShowBar(Note, Note.Start - Position, Note.End - Position, Position - Note.Start, Position - Note.End);
+			if (Note.End < RollTime - Look.SparkTail) continue;
+			ShowBar(Note, Note.Start - RollTime, Note.End - RollTime, RollTime - Note.Start, RollTime - Note.End);
 		}
 		Now.Add(i);
 	}
@@ -502,7 +509,8 @@ void UNoteManagerSubsystem::GetRollLines(TArray<FRollLine>& Out) const
 		return;
 	}
 	const std::vector<Performer::FBar>& Bars = Page.Played.Bars;
-	const double From = Look.bRise ? Position - Ahead : Position;
+	const double RollTime = RollPosition();
+	const double From = Look.bRise ? RollTime - Ahead : RollTime;
 	for (int32 b = GetVisitAt(TimeToBeat(From)); b < (int32)Bars.size(); ++b)
 	{
 		const Performer::FBar& Bar = Bars[b];
@@ -512,7 +520,7 @@ void UNoteManagerSubsystem::GetRollLines(TArray<FRollLine>& Out) const
 		const double Step = Bar.BeatType >= 8 && Top % 3 == 0 ? 12. / Bar.BeatType : FMath::Max(4. / Bar.BeatType, .5);
 		for (int32 k = 0; k * Step < Bar.Length - .01; ++k)
 		{
-			const double Seconds = (BeatToTime(Bar.Beat + k * Step) - Position) * (Look.bRise ? -1. : 1.);
+			const double Seconds = (BeatToTime(Bar.Beat + k * Step) - RollTime) * (Look.bRise ? -1. : 1.);
 			if (Seconds >= 0 && Seconds <= Ahead) Out.Add({float(Seconds), k == 0, Engraver::BarNumber(Page.Written.Bars, Bar.Written >= 0 ? Bar.Written : b)});
 		}
 	}
@@ -881,7 +889,9 @@ void UNoteManagerSubsystem::JumpTo(double Seconds)
 	RequiredKeys.Reset();
 	bSongPedal = false;
 	Position = PositionFloor = Seconds;
+	const bool bWasFinished = bFinished;
 	bFinished = Seconds >= Duration && Duration > 0;
+	if (bFinished && (!bWasFinished || bScrubbing)) RollEndTime = ClockNow();
 	CurrentBeat = float(TimeToBeat(Seconds));
 	ReleaseKeys();
 	PlaybackEventIndex = 0;
@@ -1062,8 +1072,8 @@ void UNoteManagerSubsystem::AdvancePlayback(double Song)
 		SendLine(TEXT("X\n"));
 		return;
 	}
-	Position = Song;
-	CurrentBeat = float(TimeToBeat(FMath::Max(Song, 0.)));
+	Position = FMath::Min(Song, Duration);
+	CurrentBeat = float(TimeToBeat(FMath::Max(Position, 0.)));
 	while (PlaybackEventIndex < ActivePlan.Events.Num())
 	{
 		const FRecordedEvent& Ev = ActivePlan.Events[PlaybackEventIndex];
@@ -1087,10 +1097,11 @@ void UNoteManagerSubsystem::AdvancePlayback(double Song)
 	}
 
 	// Rest on the last bar and let the instrument ring out. Play starts over from here.
-	if (PlaybackEventIndex >= ActivePlan.Events.Num() && Song >= Duration + Look.SparkTail)
+	if (PlaybackEventIndex >= ActivePlan.Events.Num() && Song >= Duration)
 	{
 		bIsPlayingBack = bFollowing = false;
 		bFinished = true;
+		RollEndTime = ClockNow();
 		ReleaseKeys();
 		NextTake();
 	}

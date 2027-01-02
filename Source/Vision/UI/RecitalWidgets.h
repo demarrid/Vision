@@ -2,6 +2,7 @@
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "UI/RecitalStyle.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -35,34 +36,32 @@ struct FGlide
 	}
 };
 
-/** A button that rises under the mouse and gives way when it is pressed. */
+// Keep hit targets fixed, including rows touching the edge of a scroll viewport.
 class SLiveButton : public SButton
 {
 public:
 	virtual void Press() override { if (!IsPressed()) PlayVisionClick(); SButton::Press(); }
-	SLiveButton() { SetCanTick(true); }
-	void Construct(const FArguments& Args)
-	{
-		SButton::Construct(Args);
-		SetCanTick(true);
-		SetRenderTransformPivot(FVector2D(.5, .5));
-	}
-	virtual void Tick(const FGeometry& Geometry, const double Time, const float DeltaTime) override
-	{
-		SButton::Tick(Geometry, Time, DeltaTime);
-		const float Lift = Hover.To(IsHovered() && IsEnabled() ? 1.f : 0.f), Give = PressMotion.To(IsPressed() ? 1.f : 0.f, 26.f);
-		const float Share = Lift * .75f - Give * 1.5f;
-		if (Share == Last) return;
-		Last = Share;
-		// The same few pixels whatever the size of the button.
-		const FVector2f Size = Geometry.GetLocalSize();
-		const float Scale = 1.f + Share * FMath::Min(.05f, 5.f / FMath::Max(Size.X, 1.f));
-		SetRenderTransform(FSlateRenderTransform(FScale2D(Scale)));
-	}
-private:
-	FGlide Hover, PressMotion;
-	float Last = 0.f;
 };
+
+inline const FScrollBarStyle& ScrollStyle()
+{
+	static const FScrollBarStyle Bar = []()
+	{
+		FScrollBarStyle Style = FCoreStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar");
+		Style.SetNormalThumbImage(FSlateRoundedBoxBrush(Line, 5.f))
+			.SetHoveredThumbImage(FSlateRoundedBoxBrush(Mist, 5.f))
+			.SetDraggedThumbImage(FSlateRoundedBoxBrush(Brass, 5.f));
+		return Style;
+	}();
+	return Bar;
+}
+
+inline TSharedRef<SScrollBox> PanelScroll()
+{
+	return SNew(SScrollBox).ScrollBarStyle(&ScrollStyle()).ScrollBarThickness(FVector2f(10.f))
+		.ScrollBarPadding(FMargin(4, 2)).AllowOverscroll(EAllowOverscroll::No)
+		.AnimateWheelScrolling(Motion()).ScrollAnimationInterpSpeed(19.f).WheelScrollMultiplier(2.f);
+}
 
 /** Brings its content in from a short distance when it is first shown. */
 class SArrive : public SCompoundWidget
@@ -124,25 +123,24 @@ inline TSharedRef<SButton> Button(const FString& Name, FAction Click, FTest Sele
 	static const FButtonStyle Style = []()
 	{
 		FButtonStyle S;
-		S.Normal = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16));
-		S.Hovered = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16), Brass, 1.f);
-		S.Pressed = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16), Ivory, 1.5f);
+		S.Normal = FSlateRoundedBoxBrush(FLinearColor(.76f,.76f,.76f), 7.f);
+		S.Hovered = FSlateRoundedBoxBrush(FLinearColor::White, 7.f, Mist, 1.f);
+		S.Pressed = FSlateRoundedBoxBrush(FLinearColor(.54f,.54f,.54f), 7.f, Brass, 1.f);
 		S.NormalPadding = S.PressedPadding = FMargin(0.f);
 		return S;
 	}();
-	const auto Chosen = MakeShared<FGlide>(), Written = MakeShared<FGlide>();
 	return SNew(SLiveButton).ButtonStyle(&Style).IsFocusable(false)
 		.ContentPadding(FMargin(13, 9)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-		.ButtonColorAndOpacity_Lambda([Selected, Strong, Chosen]()
+		.ButtonColorAndOpacity_Lambda([Selected, Strong]()
 		{
-			static const FLinearColor On = Color(TEXT("673948")), Off = Color(TEXT("473447"));
-			return Strong ? Brass : FMath::Lerp(Off, On, Chosen->To(Selected && Selected() ? 1.f : 0.f));
+			static const FLinearColor On = Color(TEXT("67412F")), Off = Color(TEXT("3B414E"));
+			return Strong ? Brass : (Selected && Selected() ? On : Off);
 		})
 		.OnClicked_Lambda([Click](){ Click(); return FReply::Handled(); })
 		[
-			SNew(STextBlock).Text(FText::FromString(Name)).Font(UI(12))
-			.ColorAndOpacity_Lambda([Selected, Strong, Written]() -> FSlateColor
-			{ return Strong ? Ink : FMath::Lerp(Ivory, Brass, Written->To(Selected && Selected() ? 1.f : 0.f)); })
+			SNew(STextBlock).Text(FText::FromString(Name)).Font(UI(12, Strong))
+			.ColorAndOpacity_Lambda([Selected, Strong]() -> FSlateColor
+			{ return Strong ? Ink : (Selected && Selected() ? Brass : Ivory); })
 		];
 }
 

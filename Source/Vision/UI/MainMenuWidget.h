@@ -118,6 +118,7 @@ public:
 	void ImportSection(const FScoreSection& Section);
 	void CancelImport();
 	void StartImport(const FScoreSection& Section);
+	int32 QueuedCount() const { return ImportQueue.Num(); }
 	bool IsImporting() const { return bImporting; }
 	/** Confirm invalidating the current piece's cached accurate reader result. */
 	void AskClockReset();
@@ -428,6 +429,18 @@ private:
 	FString Hearing;
 	double HearFrom = -1., HearSince = 0.;
 	bool bWasTyping = false;
+	struct FReadyScore
+	{
+		FScoreSection Section;
+		TSharedPtr<const struct FParsedScore> Score;
+	};
+	TArray<FScoreSection> ImportQueue;
+	TArray<FReadyScore> ReadyScores;
+	FScoreSection Reading;
+	bool bBackgroundRead = false;
+	void BeginReading(const FScoreSection& Section, bool bBackground);
+	void OpenParsed(const FScoreSection& Section, const struct FParsedScore& Score);
+	void OpenReady(const TSharedPtr<const struct FParsedScore>& Score);
 	bool bImporting = false;
 	TSharedPtr<TAtomic<bool>> ImportCancel;
 	void PauseForPicker();

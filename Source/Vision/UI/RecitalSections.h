@@ -73,7 +73,7 @@ private:
 	/** Scope: 0 all, 1 unfiled, 2 a folder and its descendants. */
 	int32 LibraryScope = 0, LibraryFilter = 0, LibrarySelected = INDEX_NONE, LibraryCount = 0;
 	FString CurrentFolder, SearchText, NewFolderText;
-	TSharedPtr<class SScrollBox> LibraryRows;
+	TSharedPtr<class SBox> LibraryRows;
 	TSharedPtr<class SBox> LibrarySelection;
 	FScoreSection Draft;
 	/** The first page is picked and the last is not. */

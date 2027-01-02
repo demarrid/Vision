@@ -190,10 +190,10 @@ void UMainMenuWidget::RunAction(EAction Action)
 		}
 		else Toast(TEXT("Nothing to undo"), EVisionToast::Info, FString(), TEXT("Preset"));
 		break;
-	case EAction::Open: if (!bImporting) OnImportScoreClicked(); break;
-	case EAction::Sheets: if (!bImporting) OnSectionsClicked(); break;
+	case EAction::Open: OnImportScoreClicked(); break;
+	case EAction::Sheets: OnSectionsClicked(); break;
 	case EAction::Record:
-		if (bImporting) break;
+		if (bImporting) { Toast(TEXT("Finish or cancel the current import before recording."), EVisionToast::Info); break; }
 		if (NM->IsRecording()) OnStopRecordClicked();
 		else if (!NM->bMatching) OnStartRecordClicked();
 		break;

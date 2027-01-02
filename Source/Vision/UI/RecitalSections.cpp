@@ -18,6 +18,7 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SLeafWidget.h"
+#include "Widgets/Views/SListView.h"
 
 namespace Recital
 {
@@ -344,12 +345,6 @@ void URecitalSections::Play(const FScoreSection& Section)
 {
 	UMainMenuWidget* HUD = Menu.Get();
 	if (!HUD) return;
-	if (HUD->IsImporting())
-	{
-		Problem = TEXT("Another score is still being read. Try again when it is done.");
-		Refresh();
-		return;
-	}
 	HUD->ShowSections(false);
 	HUD->ImportSection(Section);
 }
@@ -530,18 +525,20 @@ void URecitalSections::RemoveSelectedSheet()
 TSharedRef<SWidget> URecitalSections::LibraryFolders()
 {
 	using namespace Recital;
-	const TSharedRef<SScrollBox> Tree = SNew(SScrollBox);
+	const TSharedRef<SScrollBox> Tree = Recital::PanelScroll();
 	const auto Add = [&](const FString& Caption, int32 Scope, const FString& Folder, int32 Depth, int32 Count)
 	{
 		auto Row = Button(FString(), [this, Scope, Folder]() { SelectLibraryScope(Scope, Folder); },
 			[this, Scope, Folder]() { return LibraryScope == Scope && (Scope != 2 || CurrentFolder.Equals(Folder, ESearchCase::IgnoreCase)); });
 		Row->SetHAlign(HAlign_Fill);
 		Row->SetContent(SNew(SHorizontalBox)
-			+SHorizontalBox::Slot().FillWidth(1).Padding(FMath::Min(Depth, 5) * 10.f, 0, 4, 0)
-			[SNew(STextBlock).Font(Recital::UI(14)).ColorAndOpacity(Ivory).AutoWrapText(true).Text(FText::FromString(Caption))]
+			+SHorizontalBox::Slot().AutoWidth().Padding(FMath::Min(Depth, 5) * 10.f,0,10,0).VAlign(VAlign_Center)
+			[Glyph(Scope==0 ? TEXT("\uE8F1") : Scope==1 ? TEXT("\uE8A5") : TEXT("\uE8E5"), 13, Mist)]
+			+SHorizontalBox::Slot().FillWidth(1).Padding(0, 0, 4, 0)
+			[SNew(STextBlock).Font(Recital::UI(14)).ColorAndOpacity(Ivory).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text(FText::FromString(Caption))]
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[TextLabel(FString::FromInt(Count), 12, Mist)]);
 		Row->SetToolTip(Tip(FText::FromString(Scope == 2 ? FolderLabel(Folder) + TEXT(" (including subfolders)") : Caption)));
-		Tree->AddSlot().Padding(0, 0, 5, 5)[Row];
+		Tree->AddSlot().Padding(0, 0, 5, 3)[SNew(SBox).HeightOverride(44)[Row]];
 	};
 	Add(TEXT("All sheets"), 0, FString(), 0, Sheets.Num());
 	int32 Unfiled = 0;
@@ -610,42 +607,80 @@ void URecitalSections::RefreshLibraryRows()
 	});
 	LibraryCount = Matches.Num();
 	if (!Matches.Contains(LibrarySelected)) LibrarySelected = Doomed = INDEX_NONE;
-	LibraryRows->ClearChildren();
-	LibraryRows->SetScrollOffset(0.f);
 	if (Matches.IsEmpty())
 	{
 		const FString Message = Sheets.IsEmpty()
 			? TEXT("Your score library is empty. Add a PDF, MIDI or MusicXML file, then save the whole score or a named section.")
 			: TEXT("No scores match this folder and filter. Try a different folder, clear the search or add a file here.");
-		LibraryRows->AddSlot().Padding(20, 32)
+		LibraryRows->SetContent(SNew(SBox).Padding(20, 32)
 		[
 			SNew(STextBlock).Font(Recital::UI(16)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Message))
-		];
+		]);
+		RefreshLibrarySelection();
+		return;
 	}
-	for (const int32 i : Matches)
+
+	// Keep the data source alive with the list. No filesystem calls during scrolling.
+	struct FEntry { int32 Index; bool bExists; };
+	using FItem = TSharedPtr<FEntry>;
+	const auto Items = MakeShared<TArray<FItem>>();
+	Items->Reserve(Matches.Num());
+	for (int32 Index : Matches)
+		Items->Add(MakeShared<FEntry>(FEntry{Index, FPaths::FileExists(Sheets[Index].Source)}));
+
+	auto List = SNew(SListView<FItem>).ScrollBarStyle(&ScrollStyle())
+		.ListItemsSource(&Items.Get()).SelectionMode(ESelectionMode::None)
+		.EnableAnimatedScrolling(Motion()).AllowOverscroll(EAllowOverscroll::No)
+		.WheelScrollMultiplier(2.f * GetGlobalScrollAmount()).ScrollBarPadding(FMargin(4,2))
+		.OnGenerateRow_Lambda([this, Items](FItem Item, const TSharedRef<STableViewBase>& Owner) -> TSharedRef<ITableRow>
+		{
+			const int32 i = Item->Index;
+			const FScoreSection& Sheet = Sheets[i];
+			const bool bExists = Item->bExists;
+			auto Row = Button(FString(), [this, i]() { LibrarySelected = i; Doomed = INDEX_NONE; RefreshLibrarySelection(); },
+				[this, i]() { return LibrarySelected == i; });
+			Row->SetHAlign(HAlign_Fill);
+			Row->SetBorderBackgroundColor(TAttribute<FSlateColor>::CreateLambda([this, i]() -> FSlateColor
+			{
+				static const FLinearColor Selected = Color(TEXT("65432F")), Normal = Color(TEXT("292D36"));
+				return LibrarySelected == i ? Selected : Normal;
+			}));
+			Row->SetToolTip(Tip(FText::FromString(Sheet.GetName() + TEXT("\n") + FolderLabel(Sheet.Folder) + TEXT("\n") + Sheet.Source + (bExists ? TEXT("") : TEXT("\nThis source file is missing.")))));
+			Row->SetContent(SNew(SHorizontalBox)
+				+SHorizontalBox::Slot().FillWidth(1.15f).Padding(0, 0, 14, 0).VAlign(VAlign_Center)
+				[SNew(STextBlock).Text(FText::FromString(Sheet.GetName())).Font(Recital::UI(15, true)).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).ColorAndOpacity(Ivory)]
+				+SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 12, 0).VAlign(VAlign_Center)
+				[SNew(SVerticalBox)
+					+SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Ivory).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text(FText::FromString(FPaths::GetCleanFilename(Sheet.Source)))]
+					+SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[TextLabel(ScoreRange(Sheet), 12, Mist)]]
+				+SHorizontalBox::Slot().FillWidth(.68f).Padding(0, 0, 8, 0).VAlign(VAlign_Center)
+				[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Mist).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds).Text(FText::FromString(FolderLabel(Sheet.Folder)))]
+				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(100)[TextLabel(ScoreFormat(Sheet.Source), 13, Brass, true)]]
+				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(70)
+					[TextLabel(bExists ? TEXT("Ready") : TEXT("Missing"), 12, bExists ? Jade : Color(TEXT("FF948B")), true)]]);
+			return SNew(STableRow<FItem>, Owner).Padding(FMargin(0, 0, 6, 4))
+				[SNew(SBox).HeightOverride(63)[Row]];
+		});
+	LibraryRows->SetContent(List);
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && FParse::Param(FCommandLine::Get(), TEXT("ProbeLibraryScroll")))
 	{
-		const FScoreSection& Sheet = Sheets[i];
-		const bool bExists = FPaths::FileExists(Sheet.Source);
-		auto Row = Button(FString(), [this, i]() { LibrarySelected = i; Doomed = INDEX_NONE; RefreshLibrarySelection(); },
-			[this, i]() { return LibrarySelected == i; });
-		Row->SetHAlign(HAlign_Fill);
-		Row->SetToolTip(Tip(FText::FromString(Sheet.Source + (bExists ? TEXT("") : TEXT("\nThis source file is missing.")))));
-		Row->SetContent(SNew(SHorizontalBox)
-			+SHorizontalBox::Slot().FillWidth(1.15f).Padding(0, 0, 14, 0).VAlign(VAlign_Center)
-			[SNew(STextBlock).Text(FText::FromString(Sheet.GetName())).Font(Font(18)).AutoWrapText(true).ColorAndOpacity(Ivory)]
-			+SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 12, 0).VAlign(VAlign_Center)
-			[SNew(SVerticalBox)
-				+SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Ivory).AutoWrapText(true).Text(FText::FromString(FPaths::GetCleanFilename(Sheet.Source)))]
-				+SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[TextLabel(ScoreRange(Sheet), 12, Mist)]]
-			+SHorizontalBox::Slot().FillWidth(.68f).Padding(0, 0, 8, 0).VAlign(VAlign_Center)
-			[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(FolderLabel(Sheet.Folder)))]
-			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(100)[TextLabel(ScoreFormat(Sheet.Source), 13, Brass, true)]]
-			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(70)
-				[TextLabel(bExists ? TEXT("Ready") : TEXT("Missing"), 12, bExists ? Jade : Color(TEXT("FF948B")), true)]]);
-		LibraryRows->AddSlot().Padding(0, 0, 6, 5)[Row];
-		// Selecting a row never opens or edits the score; the clearly labelled
-		// actions are in the footer.
+		LibrarySelected = Matches[0];
+		const TWeakPtr<SListView<FItem>> Weak = List;
+		List->RegisterActiveTimer(.6f, FWidgetActiveTimerDelegate::CreateLambda([Weak](double, float)
+		{
+			if (auto View = Weak.Pin())
+			{
+				const TSet<FKey> Keys;
+				const FPointerEvent Wheel(0, FVector2f::ZeroVector, FVector2f::ZeroVector, Keys, EKeys::MouseWheelAxis, -3.f, FModifierKeysState());
+				const TSharedRef<SWidget> Widget = View.ToSharedRef();
+				Widget->OnMouseWheel(Widget->GetCachedGeometry(), Wheel);
+				UE_LOG(LogTemp, Display, TEXT("Library wheel offset %.2f"), View->GetScrollOffset());
+			}
+			return EActiveTimerReturnType::Stop;
+		}));
 	}
+#endif
 	RefreshLibrarySelection();
 }
 
@@ -655,7 +690,8 @@ void URecitalSections::RefreshLibrarySelection()
 	if (!LibrarySelection) return;
 	if (!Sheets.IsValidIndex(LibrarySelected))
 	{
-		LibrarySelection->SetContent(TextLabel(TEXT("Select a score to open, edit, move or remove it."), 13, Mist));
+		LibrarySelection->SetToolTip(nullptr);
+		LibrarySelection->SetContent(TextLabel(TEXT("Select a score to see its file and available actions."), 13, Mist));
 		return;
 	}
 	const FScoreSection& Sheet = Sheets[LibrarySelected];
@@ -668,7 +704,7 @@ void URecitalSections::RefreshLibrarySelection()
 		.ToolTip(Tip(FText::FromString(TEXT("Organize this reference without moving its source file."))))
 		.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
 		{
-			const TSharedRef<SScrollBox> List = SNew(SScrollBox);
+			const TSharedRef<SScrollBox> List = Recital::PanelScroll();
 			TArray<FString> Ordered = Folders;
 			Ordered.Sort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::IgnoreCase) < 0; });
 			Ordered.Insert(FString(), 0);
@@ -679,20 +715,28 @@ void URecitalSections::RefreshLibrarySelection()
 					FSlateApplication::Get().DismissAllMenus();
 					MoveSelectedSheet(Folder);
 				});
-				Action->SetHAlign(HAlign_Left);
+				Action->SetHAlign(HAlign_Fill);
+				Action->SetToolTip(Tip(FText::FromString(FolderLabel(Folder))));
+				Action->SetContent(SNew(SHorizontalBox)
+					+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,10,0)[Glyph(Folder.IsEmpty() ? TEXT("\uE8A5") : TEXT("\uE8E5"), 14, Brass)]
+					+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Text(FText::FromString(FolderLabel(Folder)))
+						.Font(Recital::UI(13)).ColorAndOpacity(Ivory).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds)]);
 				List->AddSlot().Padding(0, 0, 0, 4)[Action];
 			}
 			static const FSlateRoundedBoxBrush MenuBack(Panel, 5.f, Line, 1.f);
 			return SNew(SBorder).BorderImage(&MenuBack).Padding(10)
 				[SNew(SBox).WidthOverride(285).MaxDesiredHeight(350)[List]];
 		})
-		.ButtonContent()[TextLabel(TEXT("Move to folder"), 13, Ivory)];
+		.ButtonContent()[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,8,0)[Glyph(TEXT("\uE8E5"), 14, Brass)]
+			+SHorizontalBox::Slot().AutoWidth()[TextLabel(TEXT("Move to folder"), 13, Ivory)]];
 	const FString Remove = Doomed == LibrarySelected ? TEXT("Confirm remove") : TEXT("Remove");
+	LibrarySelection->SetToolTip(Tip(FText::FromString(Sheet.GetName() + TEXT("\n") + Sheet.Source)));
 	LibrarySelection->SetContent(SNew(SVerticalBox)
 		+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 7)
 		[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-			[SNew(STextBlock).Font(Font(18)).ColorAndOpacity(Ivory).AutoWrapText(true)
+			[SNew(STextBlock).Font(Font(18)).ColorAndOpacity(Ivory).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds)
 				.Text(FText::FromString(Sheet.GetName() + TEXT(" · ") + FolderLabel(Sheet.Folder)))]
 			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[Open]
 			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[EditSheet]
@@ -700,7 +744,7 @@ void URecitalSections::RefreshLibrarySelection()
 			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)
 			[Button(Remove, [this]() { RemoveSelectedSheet(); }, [this]() { return Doomed == LibrarySelected; })]]
 		+SVerticalBox::Slot().AutoHeight()
-		[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(bExists ? Mist : Color(TEXT("FF948B"))).AutoWrapText(true)
+		[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(bExists ? Mist : Color(TEXT("FF948B"))).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Clipping(EWidgetClipping::ClipToBounds)
 			.Text(FText::FromString(Doomed == LibrarySelected ? TEXT("Remove the saved reference only. The original source file and its reader cache remain.")
 				: bExists ? Sheet.Source : TEXT("Source file is missing. Restore it to the original location, or add a new copy.")))]);
 }
@@ -726,7 +770,7 @@ TSharedRef<SWidget> URecitalSections::LibraryBrowser()
 	}
 	Body->AddSlot().AutoHeight().Padding(0, 7, 0, 15)
 	[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Mist).AutoWrapText(true)
-		.Text(FText::FromString(TEXT("Choose saved scores, organize virtual folders and search by title or file. Source files stay where they are.")))];
+		.Text(FText::FromString(TEXT("Select a score to open it, edit a passage or move it to a folder.")))];
 	Body->AddSlot().AutoHeight()
 	[SNew(SHorizontalBox)
 		+SHorizontalBox::Slot().FillWidth(1)
@@ -774,20 +818,20 @@ TSharedRef<SWidget> URecitalSections::LibraryBrowser()
 			return FText::FromString(LibraryScope == 2 ? TEXT("Includes subfolders") : TEXT(""));
 		})]];
 	Body->AddSlot().AutoHeight()[Rule()];
-	Body->AddSlot().AutoHeight().Padding(13, 7, 13, 7)
+	Body->AddSlot().AutoHeight().Padding(13, 7, 37, 7)
 	[SNew(SHorizontalBox)
-		+SHorizontalBox::Slot().FillWidth(1.15f)[TextLabel(TEXT("SCORE"), 12, Mist, true)]
-		+SHorizontalBox::Slot().FillWidth(1.f)[TextLabel(TEXT("SOURCE / RANGE"), 12, Mist, true)]
-		+SHorizontalBox::Slot().FillWidth(.68f)[TextLabel(TEXT("FOLDER"), 12, Mist, true)]
+		+SHorizontalBox::Slot().FillWidth(1.15f).Padding(0,0,14,0)[TextLabel(TEXT("SCORE"), 12, Mist, true)]
+		+SHorizontalBox::Slot().FillWidth(1.f).Padding(0,0,12,0)[TextLabel(TEXT("SOURCE / RANGE"), 12, Mist, true)]
+		+SHorizontalBox::Slot().FillWidth(.68f).Padding(0,0,8,0)[TextLabel(TEXT("FOLDER"), 12, Mist, true)]
 		+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(100)[TextLabel(TEXT("FORMAT"), 12, Mist, true)]]
 		+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(70)[TextLabel(TEXT("STATUS"), 12, Mist, true)]]];
-	Body->AddSlot().FillHeight(1)[SAssignNew(LibraryRows, SScrollBox)];
+	Body->AddSlot().FillHeight(1)[SAssignNew(LibraryRows, SBox)];
 	Body->AddSlot().AutoHeight().Padding(0, 7, 0, 10)[Rule()];
 	Body->AddSlot().AutoHeight()
 	[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Color(TEXT("FF948B"))).AutoWrapText(true)
 		.Visibility_Lambda([this]() { return Problem.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 		.Text_Lambda([this]() { return FText::FromString(Problem); })];
-	Body->AddSlot().AutoHeight().Padding(0, 5, 0, 0)[SAssignNew(LibrarySelection, SBox)];
+	Body->AddSlot().AutoHeight().Padding(0, 5, 0, 0)[SAssignNew(LibrarySelection, SBox).HeightOverride(80).VAlign(VAlign_Center)];
 	RefreshLibraryRows();
 	return Body;
 }
@@ -797,7 +841,7 @@ TSharedRef<SWidget> URecitalSections::Library()
 	using namespace Recital;
 	// Compact context when marking a section; browsing and managing folders is
 	// done in the full score library instead of competing with the page grid.
-	const auto List = SNew(SScrollBox);
+	const auto List = Recital::PanelScroll();
 	for (int32 i = 0; i < Sheets.Num(); ++i)
 	{
 		const FScoreSection& Sheet = Sheets[i];
@@ -862,7 +906,8 @@ TSharedRef<SWidget> URecitalSections::PageGrid()
 		At = (Draft.FirstPage - 1) / Across * RowHeight;
 		bReveal = false;
 	}
-	SAssignNew(Scroll, SScrollBox) + SScrollBox::Slot()[Grid];
+	Scroll = Recital::PanelScroll();
+	Scroll->AddSlot()[Grid];
 	Scroll->SetScrollOffset(At);
 	return Scroll.ToSharedRef();
 }
@@ -1042,11 +1087,11 @@ void URecitalSections::Refresh()
 			.Visibility_Lambda([this]() { return Problem.IsEmpty() && SavedMessage.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 			.ColorAndOpacity_Lambda([this]() -> FSlateColor { return Problem.IsEmpty() ? Brass : Color(TEXT("FFB9AA")); })
 			.Text_Lambda([this]() { return FText::FromString(Problem.IsEmpty() ? SavedMessage : Problem); })];
-		auto Open = Button(TEXT("Open only"), [this]() { if (ValidateDraft()) Play(Named()); });
+		auto Open = Button(HUD->IsImporting() ? TEXT("Queue") : TEXT("Open only"), [this]() { if (ValidateDraft()) Play(Named()); });
 		Open->SetToolTip(Tip(FText::FromString(TEXT("Open the shown range using this title, without saving or changing a library entry."))));
 		auto SaveOnly = Button(TEXT("Save to library"), [this]() { Save(); });
 		SaveOnly->SetToolTip(Tip(FText::FromString(TEXT("Save the shown title and range without opening the score. It will appear in the library immediately."))));
-		auto SaveOpen = Button(TEXT("Save & open"), [this]() { SaveAndOpen(); }, {}, true);
+		auto SaveOpen = Button(HUD->IsImporting() ? TEXT("Save & queue") : TEXT("Save & open"), [this]() { SaveAndOpen(); }, {}, true);
 		SaveOpen->SetToolTip(Tip(FText::FromString(TEXT("Save the title and range to the library first, then open the score. The saved reference remains if reading is cancelled or fails."))));
 		Body->AddSlot().AutoHeight().Padding(0, 11, 0, 0)
 		[SNew(SHorizontalBox)

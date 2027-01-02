@@ -676,13 +676,15 @@ void URecitalInterpretation::Refresh()
 				+SVerticalBox::Slot().AutoHeight().Padding(0, 5, 0, 0)[SNew(SBox).HeightOverride(2).WidthOverride(118)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Tab == t ? Brass : FLinearColor::Transparent)]]]];
 
 	const auto Page = Tab == Style ? Styles() : Tab == Shape ? Controls() : Tab == Takes ? Recordings() : Pieces();
+	Scroll = Recital::PanelScroll();
+	Scroll->AddSlot().Padding(0, 0, 12, 0)[Shown == Tab ? Page : StaticCastSharedRef<SWidget>(SNew(SArrive)[Page])];
 	Frame->SetContent(SNew(SBorder).BorderImage(&Base).Padding(FMargin(26, 18, 14, 14))
 		[SNew(SVerticalBox)
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 12, 12)[Head]
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 12, 10)[Scopes()]
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 12, 0)[Tabs]
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 12, 10)[Rule()]
-			+SVerticalBox::Slot().FillHeight(1)[SAssignNew(Scroll, SScrollBox)+SScrollBox::Slot().Padding(0, 0, 12, 0)[Shown == Tab ? Page : StaticCastSharedRef<SWidget>(SNew(SArrive)[Page])]]
+			+SVerticalBox::Slot().FillHeight(1)[Scroll.ToSharedRef()]
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 10, 12, 0)[Foot()]]);
 	Shown = Tab;
 	Scroll->SetScrollOffset(Offsets[Tab]);

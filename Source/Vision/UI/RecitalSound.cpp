@@ -326,6 +326,8 @@ void URecitalSound::Refresh()
 	Add(Details(), 6);
 	Add(Cards(), 0);
 	Add(Keep(), 0);
+	Scroll = Recital::PanelScroll();
+	Scroll->AddSlot().Padding(0, 0, 12, 0)[bShown ? StaticCastSharedRef<SWidget>(Page) : StaticCastSharedRef<SWidget>(SNew(SArrive)[Page])];
 	Frame->SetContent(SNew(SBorder).BorderImage(&Base).Padding(FMargin(26, 18, 14, 14))
 		[SNew(SVerticalBox)
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 12, 12)[SNew(SHorizontalBox)
@@ -334,7 +336,7 @@ void URecitalSound::Refresh()
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 12, 10)[Sides()]
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 12, 10)[Places()]
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 12, 12)[Rule()]
-			+SVerticalBox::Slot().FillHeight(1)[SAssignNew(Scroll, SScrollBox)+SScrollBox::Slot().Padding(0, 0, 12, 0)[bShown ? StaticCastSharedRef<SWidget>(Page) : StaticCastSharedRef<SWidget>(SNew(SArrive)[Page])]]
+			+SVerticalBox::Slot().FillHeight(1)[Scroll.ToSharedRef()]
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 8, 12, 0)[SNew(STextBlock).Font(Recital::UI(11)).ColorAndOpacity(Mist).AutoWrapText(true)
 				.Text_Lambda([this]() { return Say(Said.IsEmpty() ? TEXT("Changes the piano, the room and the recording. Never the playing.") : Said); })]]);
 	bShown = true;

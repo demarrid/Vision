@@ -42,10 +42,12 @@ TSharedRef<STextBlock> Readout(const FOptions& O,FWords Label,float Size=T::Body
 }
 struct FCommand
 {
+    FString Glyph;
     FString Label;
     FAction Run;
     FString Hint;
     TFunction<bool()> Enabled;
+    TFunction<bool()> Playing;
 };
 TSharedRef<SWidget> LiveMenu(const FOptions& O,FWords Label,const FString& Title,const FString& Glyph,
     TFunction<TSharedRef<SWidget>(const FAction&)> Body)
@@ -76,7 +78,10 @@ TSharedRef<SVerticalBox> Commands(const FOptions& O,const TArray<FCommand>& Item
 {
     auto List=SNew(SVerticalBox);
     for(const auto& Item:Items)
-        List->AddSlot().AutoHeight()[SNew(SKitButton).Options(O).Label(FText::FromString(Item.Label))
+        List->AddSlot().AutoHeight()[SNew(SKitButton).Options(O)
+            .IconGlyph_Lambda([Glyph=Item.Glyph,Playing=Item.Playing]{return Playing&&Playing()?FString(TEXT("\uE769")):Glyph;})
+            .Label_Lambda([Label=Item.Label,Playing=Item.Playing]{
+                return FText::FromString(Playing?(Playing()?TEXT("Pause "):TEXT("Play "))+Label:Label);})
             .AccessibleLabel(FText::FromString(Item.Label)).Quiet(true).Align(HAlign_Left).Hint(FText::FromString(Item.Hint))
             .IsEnabled_Lambda([Enabled=Item.Enabled]{return !Enabled||Enabled();})
             .Action([Close,Run=Item.Run]{if(Close)Close();if(Run)Run();})];
@@ -124,8 +129,8 @@ void UMainMenuWidget::UpdateLacquerBar(float Width)
     const auto Action=[Weak](EAction ID){return [Weak,ID]{if(auto* HUD=Weak.Get())if(auto* NM=HUD->GetNoteManager())
         if(Vision::Allowed(Vision::Find(ID),HUD->ActionState(*NM)&~Vision::EWhen::Typing,HUD->OpenPanels()))HUD->RunAction(ID);};};
     const auto Page=[Weak](int32 Index){return [Weak,Index]{if(auto* HUD=Weak.Get())HUD->OpenPage(Index);};};
-    const auto Command=[Action,Weak](EAction ID,const FString& Label=FString()){
-        return FCommand{Label.IsEmpty()?Vision::Find(ID).Name:Label,Action(ID),Vision::Hint(ID),[Weak,ID]{
+    const auto Command=[Action,Weak](EAction ID,const TCHAR* Glyph,const FString& Label=FString()){
+        return FCommand{Glyph,Label.IsEmpty()?Vision::Find(ID).Name:Label,Action(ID),Vision::Hint(ID),[Weak,ID]{
             if(auto* H=Weak.Get())if(auto* N=H->GetNoteManager())
                 return Vision::Allowed(Vision::Find(ID),H->ActionState(*N)&~Vision::EWhen::Typing,H->OpenPanels());
             return false;
@@ -135,9 +140,43 @@ void UMainMenuWidget::UpdateLacquerBar(float Width)
     const auto Ready=[Notes](){auto* NM=Notes();return NM&&NM->HasPerformance()&&!NM->IsRecording();};
 
     auto Left=SNew(SHorizontalBox);
-    Left->AddSlot().AutoWidth().VAlign(VAlign_Center)[Popup(TEXT("Library"),TEXT("\uE8F1"),{
-        Command(EAction::Open,TEXT("Open score")),Command(EAction::Sheets,TEXT("Browse library")),
-        Command(EAction::Save,TEXT("Save take and settings")),{TEXT("Playback mode"),[Weak]{if(auto* H=Weak.Get())H->OnPlaybackModeClicked();},TEXT("Prepare loaded piece for playback"),Ready},Command(EAction::Live,TEXT("Return to live playing"))})];
+    Left->AddSlot().AutoWidth().VAlign(VAlign_Center)[LiveMenu(O,FText::GetEmpty(),TEXT("Library"),TEXT("\uE8F1"),
+        [O,Weak,Command,Ready](const FAction& Close)
+        {
+            auto* H=Weak.Get();
+            TArray<FCommand> Items={
+                Command(EAction::Open,TEXT("\uE8E5"),H&&H->IsImporting()?TEXT("Queue another score"):TEXT("Open score")),
+                Command(EAction::Sheets,TEXT("\uE8F1"),TEXT("Browse library"))};
+            if(H)
+            {
+                for(const auto& Entry:H->ReadyScores)
+                    Items.Add(FCommand{TEXT("\uE73E"),TEXT("Open ")+Entry.Section.GetName(),
+                        [Weak,Score=Entry.Score]{if(auto* Menu=Weak.Get())Menu->OpenReady(Score);},Entry.Section.Source,
+                        [Weak]{auto* Menu=Weak.Get();return Menu&&Menu->GetNoteManager()&&!Menu->GetNoteManager()->IsRecording();}});
+                for(int32 Index=0; Index<H->ImportQueue.Num(); ++Index)
+                {
+                    const auto& Pending=H->ImportQueue[Index];
+                    Items.Add(FCommand{TEXT("\uE711"),TEXT("Unqueue ")+Pending.GetName(),
+                        [Weak,Pending]{if(auto* Menu=Weak.Get())
+                        {
+                            const int32 At=Menu->ImportQueue.IndexOfByPredicate([&Pending](const FScoreSection& Item){
+                                return FScoreSection::StaticStruct()->CompareScriptStruct(&Item,&Pending,0);});
+                            if(At!=INDEX_NONE) Menu->ImportQueue.RemoveAt(At);
+                            else Menu->Toast(TEXT("This score has already left the queue."),EVisionToast::Info);
+                        }},Pending.Source,{}});
+                }
+                if(Ready())
+                {
+                    const FString Name=H->Loaded.Source.IsEmpty()?FString(TEXT("take")):H->Loaded.GetName();
+                    Items.Add(FCommand{TEXT("\uE768"),Name,
+                        [Weak]{if(auto* Menu=Weak.Get())Menu->RunAction(EAction::PlayPause);},Name,Ready,
+                        [Weak]{auto* Menu=Weak.Get();return Menu&&Menu->GetNoteManager()&&Menu->GetNoteManager()->IsPlayingBack();}});
+                }
+            }
+            Items.Add(Command(EAction::Save,TEXT("\uE74E"),TEXT("Save take and settings")));
+            Items.Add(Command(EAction::Live,TEXT("\uE765"),TEXT("Return to live playing")));
+            return Commands(O,Items,Close);
+        })];
     Left->AddSlot().FillWidth(1).VAlign(VAlign_Center).Padding(T::S8,0,T::S8,0)
     [SNew(SVerticalBox)
         +SVerticalBox::Slot().AutoHeight()[Readout(O,Words([Weak,Notes]{if(auto* HUD=Weak.Get())if(auto* NM=Notes())
@@ -207,18 +246,18 @@ void UMainMenuWidget::UpdateLacquerBar(float Width)
             Scalar(TEXT("Right hand volume"),&FPianoPreferences::RightTouch,0.f,1.5f,100.f,TEXT("%"));
             Scalar(TEXT("Count-in length"),&FPianoPreferences::LeadSeconds,.5f,5.f,1.f,TEXT(" s"));
             Scalar(TEXT("Hand split (MIDI pitch)"),&FPianoPreferences::Split,21.f,108.f,1.f,TEXT(""));
-            Add(Commands(O,{{TEXT("More playback settings"),Page(2),FString()}},Close));
+            Add(Commands(O,{{TEXT("\uE713"),TEXT("More playback settings"),Page(2),FString()}},Close));
             return List;
         });
-    const TArray<FCommand> Performance={Command(EAction::Interpretation,TEXT("Style")),Command(EAction::Sound,TEXT("Sound")),
-        Command(EAction::Style,TEXT("As written / Expressive")),Command(EAction::SwapSides,TEXT("Compare A / B")),Command(EAction::CompareSound,TEXT("Compare sound"))};
-    const TArray<FCommand> View={Command(EAction::ToggleSheet,TEXT("Show / hide sheet")),Command(EAction::ToggleLine,TEXT("Moving line")),
-        Command(EAction::NoteDisplay,TEXT("Change note display")),Command(EAction::Analysis,TEXT("Music theory")),
-        Command(EAction::Presets,TEXT("Look presets")),Command(EAction::Cinema,TEXT("Watch / cinematic")), {TEXT("Room and media settings"),Page(3),FString()}};
-    TArray<FCommand> More={Command(EAction::Settings,TEXT("Settings")),Command(EAction::Help,TEXT("Shortcuts")),Command(EAction::UndoLook,TEXT("Undo look")),
-        Command(EAction::Lighting,TEXT("Lighting")),Command(EAction::Sky,TEXT("Sky")), {TEXT("Computer piano settings"),Page(5),FString()},
-        {TEXT("Rescan MIDI piano"),[Weak]{if(auto* H=Weak.Get())H->OnRescanClicked();},FString()},
-        {TEXT("Quit Vision"),[Weak,Notes]{if(auto* H=Weak.Get())if(auto* N=Notes();N&&!N->IsRecording()){N->SaveStudio();UKismetSystemLibrary::QuitGame(H,H->GetOwningPlayer(),EQuitPreference::Quit,false);}},TEXT("Finish recording first")}};
+    const TArray<FCommand> Performance={Command(EAction::Interpretation,TEXT("\uE8D6"),TEXT("Style")),Command(EAction::Sound,TEXT("\uE767"),TEXT("Sound")),
+        Command(EAction::Style,TEXT("\uE734"),TEXT("As written / Expressive")),Command(EAction::SwapSides,TEXT("\uE8EE"),TEXT("Compare A / B")),Command(EAction::CompareSound,TEXT("\uE767"),TEXT("Compare sound"))};
+    const TArray<FCommand> View={Command(EAction::ToggleSheet,TEXT("\uE8A5"),TEXT("Show / hide sheet")),Command(EAction::ToggleLine,TEXT("\uE9D2"),TEXT("Moving line")),
+        Command(EAction::NoteDisplay,TEXT("\uE7B3"),TEXT("Change note display")),Command(EAction::Analysis,TEXT("\uE946"),TEXT("Music theory")),
+        Command(EAction::Presets,TEXT("\uE790"),TEXT("Look presets")),Command(EAction::Cinema,TEXT("\uE714"),TEXT("Watch / cinematic")), {TEXT("\uE714"),TEXT("Room and media settings"),Page(3),FString()}};
+    TArray<FCommand> More={Command(EAction::Settings,TEXT("\uE713"),TEXT("Settings")),Command(EAction::Help,TEXT("\uE7C9"),TEXT("Shortcuts")),Command(EAction::UndoLook,TEXT("\uE72C"),TEXT("Undo look")),
+        Command(EAction::Lighting,TEXT("\uE706"),TEXT("Lighting")),Command(EAction::Sky,TEXT("\uE706"),TEXT("Sky")), {TEXT("\uE765"),TEXT("Computer piano settings"),Page(5),FString()},
+        {TEXT("\uE72C"),TEXT("Rescan MIDI piano"),[Weak]{if(auto* H=Weak.Get())H->OnRescanClicked();},FString()},
+        {TEXT("\uE711"),TEXT("Quit Vision"),[Weak,Notes]{if(auto* H=Weak.Get())if(auto* N=Notes();N&&!N->IsRecording()){N->SaveStudio();UKismetSystemLibrary::QuitGame(H,H->GetOwningPlayer(),EQuitPreference::Quit,false);}},TEXT("Finish recording first")}};
     auto Menus=SNew(SHorizontalBox);
     const auto Add=[&](const TSharedRef<SWidget>& W){Menus->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S4,0,0,0)[W];};
     if(Tier==2){Add(Practice);Add(Popup(TEXT("Performance"),FString(),Performance));Add(Popup(TEXT("View"),FString(),View));}
@@ -227,7 +266,7 @@ void UMainMenuWidget::UpdateLacquerBar(float Width)
     Add(LiveMenu(O,FText::GetEmpty(),TEXT("More commands and MIDI piano"),TEXT("\uE713"),[O,Weak,More,Tier,Practice,Speed](const FAction& Close){
         TArray<FCommand> Items=More;
         if(auto* H=Weak.Get())if(auto* Midi=H->GetMidiComponent())for(const auto& Name:Midi->GetAvailableDeviceNames())
-            Items.Insert(FCommand{TEXT("MIDI: ")+Name+(Midi->GetActiveDeviceName()==Name?TEXT(" (connected)"):TEXT("")),[Weak,Name]{if(auto* HUD=Weak.Get())HUD->OnDeviceSelectionChanged(Name,ESelectInfo::OnMouseClick);},FString()},0);
+            Items.Insert(FCommand{TEXT("\uE765"),TEXT("MIDI: ")+Name+(Midi->GetActiveDeviceName()==Name?TEXT(" (connected)"):TEXT("")),[Weak,Name]{if(auto* HUD=Weak.Get())HUD->OnDeviceSelectionChanged(Name,ESelectInfo::OnMouseClick);},FString()},0);
         auto List=SNew(SVerticalBox);
         if(Tier==0){List->AddSlot().AutoHeight()[Practice];List->AddSlot().AutoHeight()[Speed];}
         List->AddSlot().AutoHeight()[Commands(O,Items,Close)];return List;

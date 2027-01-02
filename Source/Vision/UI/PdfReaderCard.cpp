@@ -194,9 +194,9 @@ TSharedRef<SWidget> UPdfReaderCard::Choice(int32 Reader, const FString& Name, co
 	static const FButtonStyle Style = []()
 	{
 		FButtonStyle S;
-		S.Normal = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16));
-		S.Hovered = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16), Mist, 1.f);
-		S.Pressed = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16), Brass, 1.5f);
+		S.Normal = FSlateRoundedBoxBrush(FLinearColor::White, 7.f);
+		S.Hovered = FSlateRoundedBoxBrush(FLinearColor::White, 7.f, Mist, 1.f);
+		S.Pressed = FSlateRoundedBoxBrush(FLinearColor::White, 7.f, Brass, 1.5f);
 		S.NormalPadding = S.PressedPadding = FMargin(0.f);
 		return S;
 	}();
@@ -289,7 +289,12 @@ void UPdfReaderCard::Refresh()
 				const int32 Seconds = FMath::FloorToInt32(FPlatformTime::Seconds() - Started);
 				return FText::FromString(FString::Printf(TEXT("%d%%   %d:%02d"), FMath::FloorToInt32(Share * 100.f), Seconds / 60, Seconds % 60));
 			})], 10);
-		Add(SNew(SBox).HAlign(HAlign_Right)[Button(TEXT("Cancel"), [this]()
+		Add(SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist)
+				.Text_Lambda([this]() { const int32 N = Menu.IsValid() ? Menu->QueuedCount() : 0;
+					return N ? FText::FromString(FString::Printf(TEXT("%d queued"), N)) : FText::GetEmpty(); })]
+			+SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)[Button(TEXT("Queue another"), [this]() { if (Menu.IsValid()) Menu->ChooseScore(false); })]
+			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Cancel"), [this]()
 		{
 			if (Menu.IsValid()) Menu->CancelImport();
 		})], 12);

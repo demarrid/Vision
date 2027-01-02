@@ -105,12 +105,17 @@ public:
     std::atomic<int> uiSound{-1};
     float previous=.25f;
     felt::InterfaceVoice interfaceVoice;
-    explicit Player(AudioPluginInstance& s):synth(s) {}
+    AudioProcessorParameter* master=nullptr;
+    explicit Player(AudioPluginInstance& s):synth(s) {
+        for(auto* p:synth.getParameters()) if(p->getName(64)=="Playback gain") master=p;
+    }
     void audioDeviceAboutToStart(AudioIODevice* d) override {prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());}
     void prepare(double r,int n) {                       // before the first callback, or between two devices
         rate=r;
         synth.releaseResources();
         synth.setPlayConfigDetails(0,2,rate,n);
+        previous=volume.load();
+        if(master) master->setValue(previous);
         synth.prepareToPlay(rate,n);
         buffer.setSize(2,n); midi.ensureSize(1<<16);
     }
@@ -130,16 +135,18 @@ public:
         clock+=n;
         buffer.setSize(2,n,false,false,true);
         buffer.clear();
+        const float target=volume.load();
+        if(master && master->getValue()!=target) master->setValue(target);
         synth.processBlock(buffer,midi);
         const int ui=uiSound.exchange(-1);
         if(ui>=0) interfaceVoice.start(ui,rate);
         for(const auto metadata:midi) if(metadata.getMessage().isNoteOn()) {interfaceVoice.stop(); break;}
-        const float target=volume.load();
+        // Older plugins still need their gain applied here.
         for(int i=0;i<n;++i) {
             const float gain=previous+(target-previous)*(i+1)/n;
             const float tap=interfaceVoice.next();
             for(int c=0;c<2;++c)
-                buffer.setSample(c,i,jlimit(-.89f,.89f,gain*(buffer.getSample(c,i)+tap)));
+                buffer.setSample(c,i,jlimit(-.89f,.89f,(master ? 1.f : gain)*buffer.getSample(c,i)+gain*tap));
         }
         previous=target;
         for(int c=0;c<channels;++c) {

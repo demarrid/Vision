@@ -41,6 +41,14 @@ if __name__ == "__main__":
         print(event, mute, quiet, full)
         assert mute < 1e-6 and 0 < full <= .891 and .24 < quiet / full < .26
 
+    # This chord exceeds unity before master gain. A pre-master limiter
+    # would pin its peak to .225 at quarter volume.
+    chord = "S 0.05\n" + "\n".join(f"E 0 144 {key} 127" for key in
+                                   (36, 43, 48, 52, 55, 60, 64, 67, 72, 76))
+    quiet, full = [peak(level, chord) for level in (.25, 1)]
+    print("fortissimo chord", quiet, full)
+    assert .25 < quiet < .85 and .85 <= full <= .891
+
     # New unpitched feedback gestures must be quiet, and the old click is still an alias.
     middle = peak(1, "60 64")
     assert middle > 0

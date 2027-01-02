@@ -181,6 +181,8 @@ class Engine {
     // The sound that is asked for, and the one that is heard. Everything glides from one to the other.
     Sound want, now;
     float trim = 1;
+    float master = 1, masterTarget = 1, masterStep = 0;
+    int rampLeft = 0;
     Made made{now};
     Spot spot;
     bool coloured = false, settled = true, stale = false;
@@ -746,6 +748,10 @@ class Engine {
         }
         const float rel = float(1 - std::exp(-1.0 / (.18 * sr))), most = evened() ? .86f : .9f;      // the evened piano also keeps what lies between two samples below -1 dB
         for (int s = 0; s < n; ++s) {
+            // Scale the floating-point mix before detecting peaks. Carry the ramp
+            // across internal chunks and MIDI event boundaries.
+            if (rampLeft > 0) master = --rampLeft ? master + masterStep : masterTarget;
+            l[s] *= master; r[s] *= master;
             const float p = std::max(std::abs(l[s]), std::abs(r[s]));
             const float want = p > most ? most / p : 1.f;
             limit = std::min(want, limit + (1 - limit) * rel);
@@ -860,7 +866,14 @@ class Engine {
 
 public:
     bool loadBank(const std::filesystem::path& path) { return bank.load(path); }
+    void setMaster(float value, int frames) {
+        masterTarget = value;
+        rampLeft = frames;
+        if (frames > 0) masterStep = (value - master) / frames;
+        else master = value;
+    }
     void prepare(double rate) {
+        setMaster(1, 0);
         sr = rate;
         for (auto& v : struck) v.on = false;
         for (auto& v : sung) v.on = false;

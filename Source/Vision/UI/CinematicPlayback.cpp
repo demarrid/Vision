@@ -235,7 +235,6 @@ void UMainMenuWidget::ToggleSettings()
 	{
 		ShowSections(false);
 		SetOpen(Preferences, true);
-		Preferences->Arrive();
 		Preferences->Refresh();
 	}
 	LastMotion = FPlatformTime::Seconds();
