@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TESTS = ['Tools/Release/test_release.py', 'Tools/Performance/test_strokes.py', 'Tools/Performance/test_piano.py', 'Tools/Performance/test_harmony.py', *(f'Tools/PdfScores/Reader/test_{name}.py' for name in
+TESTS = ['Tools/Release/test_release.py', 'Tools/Performance/test_strokes.py', 'Tools/Performance/test_piano.py', 'Tools/Performance/test_harmony.py', 'Tools/SongToPiano/test_theory_check.py', *(f'Tools/PdfScores/Reader/test_{name}.py' for name in
          ('round5_interpretation', 'staff_alias', 'geometry_round5', 'severity', 'detector_collision', 'structural4', 'ambiguity', 'nbest', 'joint_candidates', 'curve_competition', 'calibration', 'beam_groups', 'clock', 'clutter', 'engraving', 'exact_bars', 'twins', 'census', 'pdfpages', 'reader', 'score_pdf', 'sheet_appearance', 'signs', 'soundness', 'theory_repair', 'cadences'))]
 
 
