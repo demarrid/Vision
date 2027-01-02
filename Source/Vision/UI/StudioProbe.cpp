@@ -230,7 +230,7 @@ void UMainMenuWidget::ProbeSheet(const FString& Folder)
 			Sheet->Print.System = Row;
 			Draw(Page, Here / FString::Printf(TEXT("line%03d.png"), Row));
 			const Engraver::FSystem& System = Sheet->GetSystems()[Row];
-			Text += FString::Printf(TEXT("line %d bars %d %d space %.3f left %.3f top %.3f treble %.3f bass %.3f\n"), Row, System.First, System.Last, Space, Sheet->LeftEdge(), Sheet->TopOf(System, float(Page.Y)), System.Treble, System.Bass);
+			Text += FString::Printf(TEXT("line %d bars %d %d space %.3f left %.3f top %.3f treble %.3f bass %.3f\n"), Row, System.First, System.Last, Space, Sheet->LeftEdge(), Sheet->TopOf(System, float(Page.Y), Space), System.Treble, System.Bass);
 			// Where each bar begins and ends, for a comparison bar by bar.
 			for (const Engraver::FColumn& Column : System.Columns) Text += FString::Printf(TEXT("column %.4f %.3f\n"), Column.Beat, Column.X);
 		}
