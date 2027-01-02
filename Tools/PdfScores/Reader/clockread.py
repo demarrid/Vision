@@ -1217,6 +1217,8 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         import beam_groups, theory_repair
         grouping = beam_groups.revise(pages, pngs, items, L, cost, C, settle,
                                       theory_repair.snapshot, theory_repair.restore)
+    import severe_timing
+    severe_ottava = severe_timing.recover_wide_ottava(items,pages,pngs,pdfpages.picture) if C.get('severe_column_repair',True) else {}
     placed_signs = [p.meters for p in pages]
     naming = (C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)), C.pop('round7_separate_signs',True), bool(C.pop('signs_around', context)))
     octave_edits = {}
@@ -1249,7 +1251,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             for n, edit in habits.items():
                 if edit['kind'] == 'recover head':
                     edit['pitch'] = next(int(h.midi) for e in items[n][0] for h in e.heads if getattr(h, 'recovered', False))
-    for n, edit in {**joint_timing, **grouping, **octave_edits}.items():
+    for n, edit in {**joint_timing, **grouping, **octave_edits, **severe_ottava}.items():
         if n in habits:
             habits[n]['why'] = edit['why'] + habits[n]['why']
         else:
@@ -1272,6 +1274,11 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
                 clock.number(ev)
                 habits.setdefault(n, dict(kind='pickup', cost=round(float(cost[n]), 2), why=[], pitch=None))
                 habits[n]['why'] = habits[n]['why'] + ['a short note leads into the next beat']
+    if C.pop('severe_column_repair', True) and not known:
+        import severe_timing
+        for n,edit in severe_timing.repair(items,L,cost,pages,C,unmeasured,signs).items():
+            if n in habits: edit['why'] = [*habits[n].get('why',[]), *edit['why']]
+            habits[n]=edit
     evs = [[e for e in ev if not e.skipped] for ev, _ in items]
     taken = []
     ends = [d[2] for d in data]

@@ -40,7 +40,8 @@ public:
 	/** Lines of the page as last drawn. */
 	const std::vector<Engraver::FSystem>& GetSystems() const { return Systems; }
 	/** Where the zero height of a line of music sits in a strip this tall, and its left edge, in pixels. */
-	float TopOf(const Engraver::FSystem& System, float Height) const;
+	float RowSpace(const Engraver::FSystem& System, float Width, float Inset) const;
+	float TopOf(const Engraver::FSystem& System, float Height, float Unit) const;
 	float LeftEdge() const;
 
 protected:

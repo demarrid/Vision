@@ -1157,6 +1157,16 @@ private:
 		for (int b = First; b < Last; ++b) Printed += Bars[b].Width;
 		const bool bShares = Setting.bSourceLines && Printed > 0;
 		if (bShares) S.Width = Width = Start + Printed + Caution(Last) + .5f;
+		else
+		{
+			// A whole cadenza may be a single printed bar. Never compress
+			// its column positions below their glyph-clearance minimum.
+			// The live view fits that one system with a smaller staff.
+			float Minimum = Opening(First) + Caution(Last) + .5f;
+			for (int b = First; b < Last; ++b)
+				Minimum += Advance(Plans[b], Bars[b], .2f) + (b > First ? Plans[b].Head : 0);
+			S.Width = Width = std::max(Width, Minimum);
+		}
 		Sky[0].Reset(Width + 8, Top, TrebleMiddle + 2);
 		Sky[1].Reset(Width + 8, MiddleOf(1) - 2, Bottom);
 		BarX.clear(); BarEnd.clear();

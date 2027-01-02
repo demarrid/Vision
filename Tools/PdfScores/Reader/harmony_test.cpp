@@ -56,6 +56,23 @@ static int Appearance()
 	const auto Source = Layout(Score, 240.f, Cap);
 	if (Source.size() != 2 || Source[0].Last != 3) return 16;
 
+	// An oversized one-bar run must widen its logical row rather than
+	// squeeze accidentals, glyphs and distinct attacks into each other.
+	FScore Dense;
+	Dense.Bars.emplace_back().Length = 12.;
+	Dense.Bars[0].Meter = 4.;
+	for (int I = 0; I < 48; ++I)
+	{
+		auto& N = Dense.Sheet.emplace_back();
+		N.Beat = I * .25; N.Length = .25; N.Bar = 0; N.Staff = 0; N.Type = 4;
+		N.Pitch = 60 + I % 2; N.Step = 0; N.Octave = 4; N.Alter = I % 2;
+	}
+	auto D = Layout(Dense, 24.f);
+	if (D.size() != 1 || D[0].Width <= 24.f || D[0].Columns.size() < 48) return 17;
+	for (size_t I = 2; I + 1 < D[0].Columns.size(); ++I)
+		if (D[0].Columns[I].X - D[0].Columns[I-1].X < 1.4f) return 18;
+	if (std::abs(D[0].BeatAt(D[0].XAt(7.5)) - 7.5) > .01) return 19;
+
 	Harmony::FAnalysis A;
 	Harmony::FChord Chord;
 	Chord.Beat = 0.; Chord.Length = 4.; Chord.Bar = 0;

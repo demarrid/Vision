@@ -71,10 +71,10 @@ def lettered(st, ids, sp):
         on += bool(np.any((x <= mid) & (x + st[:, 2] >= mid) & (y >= low) & (y < low + .5 * sp) & (st[:, 3] > .5 * sp) & (st[:, 3] < 2.5 * sp)))
     return on > len(ids) / 2
 
-def eight(lab, st, x, y, sp, m):
+def eight(lab, st, x, y, sp, m, wide=False):
     """How much the ink just left of (x, y) looks like an 8. Returns (score, left edge)."""
     best = (0., x)
-    near = np.flatnonzero((st[:, 0] + st[:, 2] <= x + 1.3 * sp) & (st[:, 0] < x) & (st[:, 0] + st[:, 2] > x - 3.2 * sp) & (st[:, 3] > .7 * sp) & (st[:, 3] < 2.2 * sp) & (st[:, 2] > .35 * sp) & (st[:, 2] < 1.6 * sp)
+    near = np.flatnonzero((st[:, 0] + st[:, 2] <= x + 1.3 * sp) & (st[:, 0] < x) & (st[:, 0] + st[:, 2] > x - 3.2 * sp) & (st[:, 3] > .7 * sp) & (st[:, 3] < 2.2 * sp) & (st[:, 2] > .35 * sp) & (st[:, 2] < (1.95 if wide else 1.6) * sp)
                           & (st[:, 1] < y + .9 * sp) & (st[:, 1] + st[:, 3] > y - .9 * sp))
     for k in near:
         bx, by, w, h = st[k, :4]; q = holes(lab, k, (bx, by, w, h)); s = 0.
@@ -82,6 +82,10 @@ def eight(lab, st, x, y, sp, m):
         if len(two) == 2 and two[0][0] < .48 and two[1][0] > .5: s = 1.
         elif len(two) == 1: s = .45
         elif w < .95 * h: s = .15
+        # A broad italic 8 may be almost two spaces wide; admit it only
+        # when the two closed, vertically separated counters prove the digit.
+        if w >= 1.6*sp and s < 1.:
+            continue
         s *= 1 - .12 * max(0, (x - bx - w) / sp - .6)
         if s > best[0]: best = (s, float(bx))
     return best
@@ -101,7 +105,7 @@ def hook(ink, st, x, y, sp):
         if len(k): return sign
     return 0
 
-def octave_lines(ink, systems, dets, H, raw=None, extended=False):
+def octave_lines(ink, systems, dets, H, raw=None, extended=False, wide_recovery=False):
     """Every chain that could govern a staff also goes to `raw` with its number of marks and their pitch in spaces.
     [(system, staff, x0, x1, +1 or -1, score)]. A weak one at the start of the page is kept for `settle` to judge."""
     staves = [s for y in systems for s in y.staves]
@@ -110,7 +114,7 @@ def octave_lines(ink, systems, dets, H, raw=None, extended=False):
     boxes = [d for d in dets if d['cls'].startswith('octave') and d['conf'] > .04]; ends = [d for d in dets if d['cls'].startswith('spanEnd') and d['conf'] > .3]
     for ids, x0, x1, y0, y1, step in chains(st, sp, staves, 2 if extended else 3):
         if step > 2.6 * sp: continue
-        s8, left = eight(lab, st, x0, y0, sp, ink.m); det = 0.; kind = 0; anchor = None
+        s8, left = eight(lab, st, x0, y0, sp, ink.m, wide=wide_recovery); det = 0.; kind = 0; anchor = None
         few = len(ids) < 5 or x1 - x0 < 2.5 * sp
         for d in boxes:
             a, b, c, e = d['xyxy']
@@ -141,7 +145,12 @@ def octave_lines(ink, systems, dets, H, raw=None, extended=False):
                 cost = abs(p) / 10 + 2 * (1 - far) + (1.5 if turn and turn != side else 0) + (.8 if kind and kind != side else 0) + (.5 if side < 0 else 0)
                 c.append((cost, i, s.row, side))
         if not c: continue
-        cost, i, r, side = min(c); s = systems[i].staves[r]; top = i == 0 and x0 < s.x0 + 12 * s.space
+        cost, i, r, side = min(c); s = systems[i].staves[r]
+        # A legible 8 and terminal down/up hook can belong to an excluded
+        # ossia, not the main staff on the opposite side of the dotted line.
+        if wide_recovery and s8 >= .9 and turn and turn != side and det < .4:
+            continue
+        top = i == 0 and x0 < s.x0 + 12 * s.space
         prev = next((o for o in out if o[0] == i - 1 and o[1] == r and o[4] == side and o[3] > systems[i-1].staves[min(r, len(systems[i-1].staves) - 1)].x1 - 2 * sp), None)
         score = s8 + min(.6, 1.2 * det) + (.35 if turn == side else 0) + (.3 if prev and x0 < s.x0 + 12 * s.space else 0) + min(.3, len(ids) / 40) + (.2 if len(ids) >= 12 and step < 1.6 * sp else 0)
         if raw is not None: raw.append((i, r, left, x1, side, score, len(ids), step / sp))

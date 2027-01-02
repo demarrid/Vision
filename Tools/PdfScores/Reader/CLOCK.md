@@ -553,3 +553,17 @@ Hashes: `Saved/Omr/clock/frozen-blind.sha256` for the blind score, `Saved/Omr/cl
 Round 4 advances publication to round-trip-6, distinguishes true native offer exhaustion from ordinary pruning, and keeps a narrow visible paired-octave free-span repair; see [ROUND4.md](ROUND4.md). Other experimental paths stay opt-in.
 
 Integration: the new section-context rules are opt-in via `cost={"section_context": True}` while their effect on the frozen and source-adjudicated full census is validated. Round 7 repairs remain the default.
+
+
+## Severe physical-column rescue
+
+The decoded meter is never an excuse to play separate engraved columns as one
+block chord. A guarded second pass checks the original measured stems, beam
+groups, octave shapes and printed tuplet signs. It distinguishes an aligned
+octave run, an alternating cross-staff beam and a nested triplet subdivision
+from a genuinely simultaneous large chord. A free-length retry is allowed
+only for a severe collapsed arrangement without a printed meter change.
+No source heads are manufactured or removed. The wide two-counter octave
+digit retry requires a long dotted span on a page with a severe collapse and
+does not treat a contradictory terminal hook as permission to attach an ossia
+sign to the wrong staff. All rules are independent of score identity.

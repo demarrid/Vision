@@ -77,7 +77,7 @@ public class Vision : ModuleRules
 		// (jumps, segno, turns, pulse): docs/origins.md.
 		foreach (string Script in new[] { "alike", "beam_groups", "beam_sums", "bench", "clock", "clock_score", "clockread", "curves", "dashes", "doubling", "evidence",
 			"experiments", "flag_count", "fuse", "heights", "joint_candidates", "jumps", "layout", "marks", "pdfpages", "pitch", "read_score", "regress", "rhythm", "second_look", "segno",
-			"setup_reader", "stemlines", "structural4", "sweep", "theory", "theory_repair", "turns", "twins", "words" })
+			"setup_reader", "severe_timing", "stemlines", "structural4", "sweep", "theory", "theory_repair", "turns", "twins", "words" })
 			Stage("Tools/PdfScores/Reader/" + Script + ".py");
 		foreach (string Item in new[] { "verify.py", "Reader/words.ps1", "Reader/clock-release.txt", "Reader/copisteria-9d7583f.zip", "Reader/LICENSE", "Reader/NOTICE", "Reader/clocksearch.dll" })
 			Stage("Tools/PdfScores/" + Item);
