@@ -75,9 +75,9 @@ public class Vision : ModuleRules
 
 		// What the accurate PDF reader runs. No training, no tests, and none of the small networks whose origin is not settled
 		// (jumps, segno, turns, pulse): docs/origins.md.
-		foreach (string Script in new[] { "beam_groups", "beam_sums", "bench", "clock", "clock_score", "clockread", "curves", "dashes", "evidence",
-			"experiments", "fuse", "heights", "jumps", "layout", "marks", "pdfpages", "pitch", "read_score", "regress", "rhythm", "second_look", "segno",
-			"setup_reader", "stemlines", "sweep", "theory", "theory_repair", "twins", "words" })
+		foreach (string Script in new[] { "alike", "beam_groups", "beam_sums", "bench", "clock", "clock_score", "clockread", "curves", "dashes", "doubling", "evidence",
+			"experiments", "flag_count", "fuse", "heights", "joint_candidates", "jumps", "layout", "marks", "pdfpages", "pitch", "read_score", "regress", "rhythm", "second_look", "segno",
+			"setup_reader", "stemlines", "structural4", "sweep", "theory", "theory_repair", "turns", "twins", "words" })
 			Stage("Tools/PdfScores/Reader/" + Script + ".py");
 		foreach (string Item in new[] { "verify.py", "Reader/words.ps1", "Reader/clock-release.txt", "Reader/copisteria-9d7583f.zip", "Reader/LICENSE", "Reader/NOTICE", "Reader/clocksearch.dll" })
 			Stage("Tools/PdfScores/" + Item);
