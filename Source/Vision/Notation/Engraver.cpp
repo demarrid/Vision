@@ -245,6 +245,7 @@ class FEngraver
 	const std::vector<FBar>& Bars;
 	const FSetting& Setting;
 	const bool bPage;                     // the source's own clefs, stems, beams and numbers are kept
+	const bool bPrintedMeter;             // engraved bar widths carry explicit signs; hidden timing lengths are not signs
 	struct FTuplet
 	{
 		std::vector<FChord*> Set;         // in time order, rests included
@@ -270,7 +271,8 @@ class FEngraver
 
 public:
 	FEngraver(const FScore& InScore, const FSetting& InSetting)
-		: Score(InScore), Notes(InScore.Sheet), Bars(InScore.Bars), Setting(InSetting), bPage(InScore.bPage), Tuplets(InScore.Bars.size()), Plans(InScore.Bars.size())
+		: Score(InScore), Notes(InScore.Sheet), Bars(InScore.Bars), Setting(InSetting), bPage(InScore.bPage),
+		  bPrintedMeter(InScore.bPage || std::any_of(InScore.Bars.begin(), InScore.Bars.end(), [](const FBar& B) { return B.Width > 0.f; })), Tuplets(InScore.Bars.size()), Plans(InScore.Bars.size())
 	{
 	}
 
@@ -670,7 +672,7 @@ private:
 			Plan.bNewKey = Bar.Fifths != Plan.OldFifths;
 			Plan.bNewTime = Bar.BeatType != Bars[b - 1].BeatType || (Bar.Meter > 0 && Bars[b - 1].Meter > 0 && Numerator(Bar) != Numerator(Bars[b - 1]));
 		}
-		if (bPage) Plan.bNewTime = Bar.Sign != FBar::NoSign;
+		if (bPrintedMeter) Plan.bNewTime = Bar.Sign != FBar::NoSign;
 		Plan.Head = (Plan.bNewClef ? 2.6f : 0) + (Plan.bNewKey ? KeyWidth(Bar.Fifths ? Bar.Fifths : Plan.OldFifths) + .4f : 0) + (Plan.bNewTime ? 2.6f : 0)
 			+ (Bar.bRepeatStart ? 1.6f : 0);
 		Plan.Tail = Bar.bRepeatEnd ? 1.6f : Bar.Line == FBar::Final ? 1.f : Bar.Line == FBar::Heavy ? 1.1f : Bar.Line == FBar::Double ? .6f : 0;
@@ -961,7 +963,7 @@ private:
 		return Out;
 	}
 
-	bool ShowsTime(int Bar) const { return bPage ? Bars[Bar].Sign != FBar::NoSign : Bar == 0 || Plans[Bar].bNewTime; }
+	bool ShowsTime(int Bar) const { return bPrintedMeter ? Bars[Bar].Sign != FBar::NoSign : Bar == 0 || Plans[Bar].bNewTime; }
 	float Opening(int Bar) const { return 1.2f + 3.2f + KeyWidth(Bars[Bar].Fifths) + (ShowsTime(Bar) ? 2.6f : 0) + (Bars[Bar].bRepeatStart ? 2.f : 0); }
 
 	/** A time signature that only repeats the one in force, as at the head of a variation, is not announced. */
@@ -1082,7 +1084,7 @@ private:
 		};
 		for (int Staff = 0; Staff < 2; ++Staff)
 		{
-			if (bPage && Bar.Sign >= FBar::Common) { Put(S, Bar.Sign == FBar::Cut ? 0xE08B : 0xE08A, X + .2f, MiddleOf(Staff)); continue; }
+			if (bPrintedMeter && Bar.Sign >= FBar::Common) { Put(S, Bar.Sign == FBar::Cut ? 0xE08B : 0xE08A, X + .2f, MiddleOf(Staff)); continue; }
 			Number(Numerator(Bar), MiddleOf(Staff) - 1);
 			Number(Bar.BeatType, MiddleOf(Staff) + 1);
 		}

@@ -72,6 +72,19 @@ static int Appearance()
 	for (size_t I = 2; I + 1 < D[0].Columns.size(); ++I)
 		if (D[0].Columns[I].X - D[0].Columns[I-1].X < 1.4f) return 18;
 	if (std::abs(D[0].BeatAt(D[0].XAt(7.5)) - 7.5) > .01) return 19;
+	// A recognized, reflowed score (bPage=false) still has explicit
+	// printed sign metadata. The hidden 12-quarter span is not a new meter.
+	Dense.Bars[0].Width = 70.f;
+	Dense.Bars[0].Meter = 12.;
+	const auto Printed = Layout(Dense, 24.f);
+	for (const auto& I : Printed[0].Items)
+		if (I.Kind == FItem::Glyph && I.Code >= 0xE080 && I.Code <= 0xE08B) return 28;
+	Dense.Bars[0].Sign = FBar::Common;
+	const auto WithSign = Layout(Dense, 24.f);
+	bool Common = false;
+	for (const auto& I : WithSign[0].Items) Common |= I.Kind == FItem::Glyph && I.Code == 0xE08A;
+	if (!Common) return 29;
+
 
 	Harmony::FAnalysis A;
 	Harmony::FChord Chord;
