@@ -153,6 +153,52 @@ def same_stem(page):
     page.reserve = [h for h in page.reserve if not any(h is b for b in back)]
 
 
+def extend_short_beamed_stem(page, png):
+    """A very weak, solid, separately observed head may sit immediately
+    beyond the end of a measured beamed chord stem. Require independent
+    notehead shape, matching written class, local staff position, and ink
+    continuing from its edge to the existing head. Never infer a head from
+    harmonic expectation or replace the existing head.
+    """
+    import marks
+    mask = None
+    accepted = []
+    for h in getattr(page, 'reserve', ()):
+        if not (.2 <= h.conf < .3 and h.core >= .97 and not h.grace and
+                not h.line and h.kind in ('16th', '32nd', '64th') and not clock.hollow(h)):
+            continue
+        sp = page.systems[h.system].staves[h.staff].space
+        if not (.9 <= h.w/sp <= 1.4 and .85 <= h.h/sp <= 1.2):
+            continue
+        neighbors = [g for g in page.heads if g.system==h.system and g.bar==h.bar and g.staff==h.staff and
+                     abs(g.x-h.x)<.19*sp and abs(g.y-h.y)<1.6*sp]
+        if len(neighbors)!=1:
+            continue
+        g=neighbors[0]
+        stem=g.line
+        if (g.conf < .95 or g.grace or g.kind!=h.kind or not stem or stem.beam<0 or
+                clock.hollow(g) or abs(g.pos-h.pos)!=2 or abs(g.y-h.y)<.8*sp or
+                (h.y-g.y)*stem.way <= 0 or stem.heads!=1):
+            continue
+        if not (.38*sp <= abs(stem.x-h.x) <= .9*sp):
+            continue
+        if mask is None:
+            mask=marks.ink_of(png,page)
+        # The stem lies to the edge of the heads. Inspect the connecting strip
+        # (including the heads' edges), not a pitch- or reference-derived location.
+        x0=max(0,round(stem.x-.12*sp));x1=min(mask.shape[1],round(stem.x+.22*sp)+1)
+        y0=max(0,round(min(h.y,g.y)));y1=min(mask.shape[0],round(max(h.y,g.y))+1)
+        strip=mask[y0:y1,x0:x1]
+        if not strip.size or (strip.mean(axis=0).max()<.69):
+            continue
+        h.line=stem
+        accepted.append(h)
+    if accepted:
+        page.heads=sorted(page.heads+accepted,key=lambda h:(h.system,h.bar,h.x))
+        page.reserve=[h for h in page.reserve if all(h is not g for g in accepted)]
+    return accepted
+
+
 def strokes(gray, box, sp):
     """Vertical strokes in a box as (x, top, length), in staff spaces.
 
@@ -948,6 +994,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     count_flags = C.pop('round5_flag_count',False)
     for page_index,((p, tokens, _), png) in enumerate(zip(data, pngs)):
         same_stem(p)
+        extend_short_beamed_stem(p, png)
         if count_flags and any(d['cls']=='flag' and d['conf']>=.8 for d in p.dets):
             import flag_count
             gray=pdfpages.picture(png)
@@ -1078,6 +1125,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     if count_flags and flag_evidence:
         for n,proof in flag_count.apply_anchored(pages,items,L,flag_evidence).items():
             habits.setdefault(n,dict(kind='flag count',why=[],pitch=None))['why'].append('independently counted flags before existing following attack')
+    habits.update(structural4.independent_dotted_lane(items,L))
     evs = [[e for e in ev if not e.skipped] for ev, _ in items]
     taken = []
     ends = [d[2] for d in data]

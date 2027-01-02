@@ -115,6 +115,33 @@ def dot_dist(attr, fallback):
     return d or {fallback: 1.}
 
 
+def arpeggio_rest_conflict(page, d, loc):
+    """Suppress an exceptionally tall quarter-rest proposal only when the
+    competing arpeggio proposal has almost identical bounds and an aligned
+    vertically extended chord immediately to the right confirms its role.
+    Raw detector candidates remain unchanged for evidence review.
+    """
+    if d['cls'] != 'rest_quarter' or d['conf'] >= .65:
+        return False
+    i, row, _ = loc
+    sp = page.systems[i].staves[row].space
+    l, t, r, b = d['xyxy']
+    if (b-t) < 4.25*sp or (r-l) > .9*sp:
+        return False
+    if not any(q['cls'] == 'arpeg' and q['conf'] >= .35 and
+               q['conf'] >= .85*d['conf'] and overlap(q['xyxy'], d['xyxy']) >= .7
+               for q in page.dets):
+        return False
+    nearby = [h for h in page.heads if h.system == i and h.staff == row
+              and not h.grace and h.conf >= .75
+              and .4*sp <= h.x-r <= 3.5*sp and t-.5*sp <= h.y <= b+.5*sp]
+    for h in nearby:
+        aligned = [q for q in nearby if abs(q.x-h.x) <= .35*sp]
+        if len(aligned) >= 3 and max(q.y for q in aligned)-min(q.y for q in aligned) >= 2*sp:
+            return True
+    return False
+
+
 def events(page, tokens, spare=None):
     """{(system, bar): [Event]} with graces left on their heads."""
     T = Tokens(tokens)
@@ -153,6 +180,8 @@ def events(page, tokens, spare=None):
         x = (l+r)/2
         loc = nearest(page.systems, x, (t+b)/2, 10)
         if not loc:
+            continue
+        if arpeggio_rest_conflict(page, d, loc):
             continue
         i, row, _ = loc
         j = int(np.searchsorted(page.systems[i].bars, x)-1)
@@ -263,6 +292,21 @@ def dotted(page, heads):
         if not len(near):
             return 0, 0.
         k = near[np.argmin(dx[near]+dy[near])]
+        # Some engravers print two dots far enough apart that the optical
+        # model returns two separate single-dot boxes. Only join a horizontal
+        # pair with distinct centers, almost equal height and no intervening head.
+        if marks[k][1]==1 and marks[k][2]>=.65:
+            singles=[q for q in near if q!=k and marks[q][1]==1 and marks[q][2]>=.65]
+            for q in singles:
+                a,b=sorted((k,q),key=lambda z:boxes[z,0])
+                xa,xb=(boxes[a,0]+boxes[a,2])/2,(boxes[b,0]+boxes[b,2])/2
+                ya,yb=(boxes[a,1]+boxes[a,3])/2,(boxes[b,1]+boxes[b,3])/2
+                if not (.48*sp<=xb-xa<=1.05*sp and abs(ya-yb)<=.22*sp and
+                        -.2<=dx[a]<=.95 and overlap(boxes[a],boxes[b])<.28):
+                    continue
+                if any(box[2]+.05*sp<h.x<xb and abs(h.y-ya)<.7*sp for h in heads):
+                    continue
+                return 2,min(marks[a][2],marks[b][2])
         return marks[k][1], marks[k][2]
     for h in heads:
         n, c = beside(h.box, page.systems[h.system].staves[h.staff].space)

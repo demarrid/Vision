@@ -395,3 +395,55 @@ def shared_alternation(items,lengths,costs,C):
             edits[n]=dict(kind='shared alternating beam timing',why=['actual shared beam, alternating staves and confirmed endpoints'])
             break
     return edits
+
+
+
+def independent_dotted_lane(items, lengths):
+    """A complete strongly printed duple lane may run against a dense
+    triplet lane. A horizontal alignment cost must not turn its independently
+    printed dotted value into a triplet-grid approximation.
+    """
+    out={}
+    for n, ((events,sp), length) in enumerate(zip(items,lengths)):
+        active=[e for e in events if not e.skipped]
+        if len({e.staff for e in active})!=2:
+            continue
+        L=round(length*clock.Q)
+        for row in {e.staff for e in active}:
+            mine=sorted((e for e in active if e.staff==row),key=lambda e:e.x)
+            other=sorted((e for e in active if e.staff!=row),key=lambda e:e.on)
+            if len(other)<9 or any(not e.heads or e.ratio!='3/2' for e in other):
+                continue
+            if other[0].on!=0 or other[-1].on+other[-1].duration!=L or any(
+                a.on+a.duration!=b.on for a,b in zip(other,other[1:])):
+                continue
+            if any(not e.heads or e.ratio!='none' or e.shake or not e.values for e in mine):
+                continue
+            if any(any(b<0 for b in e.beams & f.beams) for e in mine for f in other):
+                continue
+            groups=[]
+            for e in mine:
+                if groups and abs(groups[-1][0].x-e.x)<=.35*sp and groups[-1][0].on==e.on:
+                    groups[-1].append(e)
+                else:
+                    groups.append([e])
+            if len(groups)<4 or groups[0][0].on!=0:
+                continue
+            requested=[];at=0;dotted=False;valid=True
+            for g in groups:
+                values=[max(e.values,key=e.values.get) for e in g]
+                if len(set(values))!=1 or any(e.values[v]<.75 for e,v in zip(g,values)):
+                    valid=False;break
+                v=values[0]
+                dotted |= any(v>e.duration and any(
+                    getattr(h,'dotd',{}).get(1,0)>=.74 for h in e.heads) for e in g)
+                if any(abs(e.on-at)>clock.Q//4 or abs(e.duration-v)>clock.Q//4 for e in g):
+                    valid=False;break
+                requested.extend((e,at,v) for e in g);at+=v
+            if not valid or not dotted or at!=L:
+                continue
+            for e,at,v in requested:
+                e.on,e.duration=at,v
+            out[n]=dict(kind='independent dotted lane',why=['complete independently printed dot/duple lane against contiguous triplet lane'],pitch=None)
+            break
+    return out

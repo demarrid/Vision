@@ -289,10 +289,10 @@ def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
         out.append((a, z, float(p[k])))
         if taken is not None:
             taken.append((arcs[c][0], tuple(arcs[c][2])))
-    return out+[t for t in whole(held, out, start, stop, rule['share']) if (id(t[0]),id(t[1])) not in rejected]
+    return out+[t for t in whole(held, out, start, stop, rule['share'], {(id(a),id(z)) for _,_,a,z in rows}) if (id(t[0]),id(t[1])) not in rejected]
 
 
-def whole(held, ties, start, stop, share):
+def whole(held, ties, start, stop, share, observed=None):
     """When most of a chord is seen to be held into the next, a curve lost between the others is supplied."""
     of = {}
     for h in held:
@@ -312,7 +312,15 @@ def whole(held, ties, start, stop, share):
         if len(seen) <= len(rest) and not any(id(a) in stop for a, _ in seen):
             rest = [(a, z) for a, z in rest if id(a) not in stop]
         if rest and len(seen) >= share*(len(seen)+len(rest)):
-            out += [(a, z, .5) for a, z in rest]
+            for a,z in rest:
+                # Partial chord ties are legal: a single actual curve does
+                # not grant a neighboring head a tie when that head has
+                # explicit strong contrary evidence and no own candidate.
+                if (observed is not None and len(seen)==len(rest)==1 and
+                    (id(a),id(z)) not in observed and getattr(a.head,'ties',None) and
+                    likely(a)<.1 and likely(seen[0][0])>.85):
+                    continue
+                out.append((a,z,.5))
     return out
 
 

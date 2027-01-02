@@ -354,6 +354,25 @@ def octaves(hs, sp):
         if not any(o.printed is not None and o.step == h.step and o.bar == h.bar and o.x < h.x for o in hs): h.echo = mate.printed
 
 
+def before_ottava_digit(h, heads, dets, a, b, direction, score, sp):
+    """Do not capture a distinct preceding head in the start tolerance
+    when a strong measured sign and its independent detector box both
+    begin to its right. Keep aligned or shared-stem chord members together.
+    """
+    if score < 1.4 or not .3*sp < a-h.x < .5*sp:
+        return False
+    sign = 'octave_8a' if direction>0 else 'octave_8b'
+    if not any(d['cls']==sign and d['conf']>=.3 and
+               abs(d['xyxy'][0]-a)<.4*sp and d['xyxy'][0]-h.x>.2*sp and
+               min(d['xyxy'][2],b)-max(d['xyxy'][0],a)>.65*(b-a)
+               for d in dets):
+        return False
+    if any(q is not h and (abs(q.x-h.x)<.8*sp or (h.line and q.line is h.line))
+           and q.x>=a-.3*sp for q in heads):
+        return False
+    return any(a<=q.x<=a+4*sp and q.x-h.x>1.3*sp for q in heads)
+
+
 def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3)):
     """Fill in clef, step, alteration, octave and MIDI pitch of every head, with what carries over from page to page."""
     pages = [p for p in pages if p.systems]; G = [signs(p.systems, p.dets) for p in pages]
@@ -397,8 +416,8 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
                     if h.printed is not None: held[h.step] = h.printed
                     elif getattr(h, 'echo', None) is not None: held[h.step] = h.echo
                     h.alter = held.get(h.step, 1 if n in SHARPS[:max(0, f)] else -1 if n in FLATS[:max(0, -f)] else 0)
-                for si, r, a, b, o, _ in lines:
+                for si, r, a, b, o, score in lines:
                     if (si, r) == (i, s.row):
                         for h in hs:
-                            if a - .5 * sp < h.x < b + .3 * sp and (h.pos > -7 if o > 0 else h.pos < 7): h.shift = o
+                            if a - .5 * sp < h.x < b + .3 * sp and (h.pos > -7 if o > 0 else h.pos < 7) and not before_ottava_digit(h, hs, D, a, b, o, score, sp): h.shift = o
                 for h in hs: h.midi = 12 * (h.step // 7 + 1) + SEMI[h.step % 7] + h.alter + 12 * h.shift
