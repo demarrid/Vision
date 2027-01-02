@@ -99,3 +99,18 @@ python test_clock.py              # the Clock reader's own 62 tests
 `beam_sums.py` runs before the habits. It compares where the decoder put the notes of a beam with their written values, and proposes another reading where the two cannot both hold: a missed dot, likely values that fill the beat exactly, one odd value in an even beam, a beam read in two divisions, a note as long as the bar that does not start with it, a triplet without its 3 in a passage beamed in threes, a lost dot supported by the number of beams on either side, values of one staff that fill the bar exactly, four sixteenths under a beam that starts between its own steps, dotted pairs that together fill the bar, and a rest read twice too long beside a beam. The bar is decoded again with the proposal. It is kept only if the decoder follows it and the cost falls by at least 3. Edits go to `bars.json` as `beam arithmetic`.
 
 `passages` splits a section where its figuration changes. The repair and `soundness.py` use it. `analyse`, which the game's C++ mirrors, does not.
+
+## How much the surroundings may say
+
+Theory ranks readings that the ink supports, and never invents a note. A player reads further than that: they know what a passage is doing and expect it to go on. Since January 2027 the surroundings decide more than they did, inside that rule:
+
+| What the surroundings decide | What the ink has to show | Where |
+|---|---|---|
+| When a printed symbol sounds, from the bars that look the same | The same columns of hands, stems, rests and values | `alike.py` |
+| That a row shared by both hands runs evenly | A column for every stem, one value, no rest in between | `turns.py` |
+| That a run of octaves has lost a finger | A faint detection or a head's shape at that one place | `doubling.complete` |
+| That a sign has lost its note | The shape of a head right behind the sign | `doubling.unowned` |
+| That a half-seen sign is one | The faint sign itself. The same note has it close by, or moves on by a half step as a leading note does | `pitch.traces` |
+| That a doubtful curve is a tie | The curve. It leads from a note to itself without a gap, and to no other note | `curves.link` |
+
+Where the two pull apart, the ink still wins. A beat whose notes the page really prints otherwise stays otherwise, even in the middle of a steady passage. A lost note that left no ink stays lost, even where the pattern says which one it must be. Where a composer breaks the pattern, a note filled in would be wrong, and nothing in the reading would show it.

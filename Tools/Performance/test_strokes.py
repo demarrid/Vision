@@ -378,6 +378,48 @@ class Strokes(unittest.TestCase):
                     if mode == 'expressive':                # fingers can play it
                         self.assertGreater((times[-1]-times[0])/(len(times)-1), .04)
 
+    def test_rows_flow(self):
+        """A few small notes in a long slow bar do not crawl. The note before them is held instead."""
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                score = Score(40, 2).note(0, 1, 48, 1, 5).graces(4, [60+k for k in range(10)]).note(4, 1, 72)
+                take, on = self.onsets(score, mode, 'slowrow')
+                times = sorted(on[n['id']] for n in take['notes'] if n['marks'] & GRACE)
+                self.assertLess((times[-1]-times[0])/9, .2)
+                self.assertGreater((times[-1]-times[0])/9, .03)
+
+    def rate(self, score, mode, name, every=1):
+        """The fastest eight steps in a row of the upper staff. A chord counts once, so only every second or third note of the score is looked at."""
+        take, on = self.onsets(score, mode, name)
+        times = sorted({round(on[n['id']], 4) for n in take['notes'] if n['staff'] == 0 and n['id'] % every == 0})
+        return take, times, max(8/(b-a) for a, b in zip(times, times[8:]))
+
+    def test_human_speed(self):
+        """No hand plays a passage faster than a pianist can. The beats stay where they were, and music that can be played keeps its tempo."""
+        scale = [60+(k % 15) for k in range(64)]
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                fast = Score(132, 4).run(0, .0625, scale).run(4, 1, [72, 74, 76, 77])                 # 35 notes a second as written
+                take, times, rate = self.rate(fast, mode, 'fast')
+                self.assertLess(rate, 24 if mode != 'straight' else 18.5)
+                self.assertEqual(len(times), 68)
+                octaves = Score(200, 4)
+                for k in range(32):
+                    octaves.note(k/8, .125, 48+k % 12).note(k/8, .125, 60+k % 12)                      # 27 octaves a second
+                self.assertLess(self.rate(octaves, mode, 'octaves', 2)[2], 15 if mode != 'straight' else 11.5)
+        # Liszt's thirty-seconds at Allegro lie within what has been recorded, and so do the octaves that follow them.
+        for name, score in (('runs', Score(132, 4).run(0, .125, scale)), ('plain', Score(168, 4).run(0, .25, scale))):
+            take, _, _ = self.rate(score, 'straight', name)
+            start, seconds = take['clock'][0][1], [b-a for (_, a), (_, b) in zip(take['clock'], take['clock'][1:])]
+            beats = [(b-a)/max(1e-9, t-s) for (a, s), (b, t) in zip(take['clock'], take['clock'][1:])]
+            self.assertLess(max(beats)-min(beats), 1e-3, name)
+        # Two hands that take turns are two hands.
+        turns = Score(132, 4)
+        for k in range(64):
+            turns.note(k/16, .0625, 50+k % 30, k % 2, 1+4*(k % 2))
+        take, _, _ = self.rate(turns, 'straight', 'turns')
+        self.assertLess(max((b-a)/(t-s) for (a, s), (b, t) in zip(take['clock'], take['clock'][1:]))-132/60, 1e-3)
+
     def test_row_of_two_hands(self):
         """Printed in turn they sound in turn. Printed above each other they sound together."""
         for mode in MODES:

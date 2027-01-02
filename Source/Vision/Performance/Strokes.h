@@ -11,6 +11,14 @@ namespace Performer
 /** Strokes of a sign closer together than this are not playable, and a note too short for them is struck once. */
 constexpr double FastestStroke = .03;
 
+/** What one hand can do over eight strokes in a row, in strokes a second: single notes, and octaves or chords. Measured, see docs/playing-notes.md. */
+constexpr double FastestRun = 18., FastestChords = 11.;
+/**
+ * The tempo map in order, slower for the beats where a hand of a keyboard part would have to play faster than that. A cadenza
+ * is written to be free, and a reading of a page can put a passage into too little time. The beats themselves do not move.
+ */
+std::vector<FTempo> Playable(const FScore& Score);
+
 struct FStroke
 {
 	double On = 0, Off = 0;
@@ -55,6 +63,8 @@ void HoldBack(FGraceTiming& Timing, double Least, double After, int Many);
 
 /** This many small notes in a row are a passage of their own, not an ornament of the next note. */
 constexpr int LongRun = 8;
+/** Seconds from one note of such a row to the next, at most. Pianists take the free runs of Mazeppa's cadenza at 9 to 13 notes a second. */
+constexpr double SlowestRow = .14;
 /**
  * The beat where a long row of small notes begins, or -1 for a short one. It stays inside its bar, after the last note of its
  * hand and after a row before it. bTight lets it begin while that note is still held.

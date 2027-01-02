@@ -1,4 +1,5 @@
 #include "Performance/InterpretationParts.h"
+#include "Performance/Strokes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -492,9 +493,7 @@ FAnalysisPtr Analyse(const FScore& Score, const ScoreMap::FMap* Map, int FirstBa
 	const auto& S = A.Text.Score;
 	A.Nominal = {{0, 0}};
 	double Each = .5;
-	auto Tempos = S.Tempos;
-	std::stable_sort(Tempos.begin(), Tempos.end(), [](const FTempo& X, const FTempo& Y) { return X.Beat < Y.Beat; });
-	for (const auto& T : Tempos)
+	for (const auto& T : Performer::Playable(S))
 	{
 		const auto Last = A.Nominal.back();
 		if (T.Beat > Last.Beat) A.Nominal.push_back({Last.Time + (T.Beat - Last.Beat) * Each, T.Beat});

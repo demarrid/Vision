@@ -10,7 +10,7 @@ import numpy as np
 import bench, clock, curves, evidence, pdfpages
 import pitch
 from pitch import name_all, signs as page_signs
-import second_look, twins
+import doubling, second_look, turns, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
 GEOMETRY = ROOT/'Saved/Omr/clock/pages33'
@@ -742,11 +742,20 @@ def rolled_edges(page, png):
                 h.bar = int(np.clip(np.searchsorted(sy.bars, h.x)-1, 0, len(sy.bars)-2))
 
 
-def tidy(page, ev):
-    """Take out edges that only fence off a clef, a signature or a stroke. A bar left truly empty is wide."""
+SIGNS = 'keySig', 'meterSig', 'clef'
+
+
+def tidy(page, ev, context=False):
+    """Take out edges that only fence off a clef, a signature or a stroke. A bar left truly empty is wide.
+
+    Where a section closes with a repeat sign and the next one opens with its own, the new clef, key and meter stand
+    between the two signs. That gap is no bar: read as one, it would sound as a bar of silence."""
     changed = False
     for i, sy in enumerate(page.systems):
         sp = sy.staves[0].space
+        top, foot = sy.staves[0].mid()-4*sp, sy.staves[-1].mid()+4*sp
+        signs = [(d['xyxy'][0]+d['xyxy'][2])/2 for d in page.dets
+                 if d['cls'].startswith(SIGNS) and d['conf'] > .5 and top < (d['xyxy'][1]+d['xyxy'][3])/2 < foot]
         for j in reversed(range(len(sy.bars)-1)):
             n = len(sy.bars)-1
             if n < 2 or ev.get((i, j)):
@@ -755,6 +764,9 @@ def tidy(page, ev):
             if j == n-1 and sy.marks[j+1] == 'end' and wide < 12.5:
                 k = n                                        # signatures announced for the next line
             elif j == 0 and wide < 12.5 or wide < 3:
+                k = j+1
+            elif context and wide < 12.5 and (sy.marks[j].endswith('repeat_end') and sy.marks[j+1].endswith('repeat_start')
+                                  or any(sy.bars[j] < x < sy.bars[j+1] for x in signs)):
                 k = j+1
             else:
                 continue
@@ -780,6 +792,58 @@ def partial(evs, L):
         ends[e.staff] = max(ends.get(e.staff, 0), e.on+e.duration)
     if ends and len(set(ends.values())) == 1 and 0 < max(ends.values()) < L:
         return max(ends.values())
+
+
+FREE, CROWD, WORTH = 1.25, 12, 15.                   # how far past its meter a free bar runs, in how many columns, and what it must save
+EVEN = 1.                                            # cost of a bar whose notes follow one another evenly, as printed
+COUNT = .7                                           # weight of the beams counted in the ink, where no meter can correct the detector
+
+
+def unmeasured(e, length, sp, C, cost):
+    """(cost, length) of a cadenza: a bar that its written values overrun by far in every staff that plays.
+
+    A cadenza has no meter and no bar lines. Forced into the meter in force, its first notes are squeezed and the rest
+    all land on the last moment of the bar, as one chord of neighbouring notes. Here the printed values say how long the
+    bar is. Both hands have to ask for about the same length, and the bar has to read much better with it. The learned
+    guesses at the onsets were made for bars with a meter and say nothing here."""
+    kept = [(x, x.values, x.onset, x.on, x.duration, x.ratio, x.voice, x.skipped) for x in e]
+    for x in e:
+        x.onset = None
+        if x.counted and x.heads:
+            x.values = {k: (1-COUNT)*x.values.get(k, 0)+COUNT*x.counted.get(k, 0) for k in {*x.values, *x.counted}}
+    likely = lambda x: max(x.values, key=x.values.get)*(2 if x.tuplet.get('3/2', 0) > .5 else 3)//3
+    sums, places = {}, {}
+    for s in {x.staff for x in e}:
+        row = [x for x in e if x.staff == s]
+        at = clusters([x.x for x in row], .6*sp)
+        places[s] = len(clusters([x.x for x in row if x.heads], .6*sp))
+        sums[s] = sum(min(likely(x) for x in row if c-.1*sp <= x.x <= c+.7*sp) for c in at if any(c-.1*sp <= x.x <= c+.7*sp for x in row))
+    busy = [s for s in sums if places[s] >= CROWD]
+    left, right = min((x.x for x in e), default=0), max((x.x for x in e), default=0)
+    # A run may leave its staff for the other one. The staff it left stops early and has no say.
+    gone = {s for s in busy if max(x.x for x in e if x.heads and x.staff == s) < right-.12*(right-left)}
+    full = [s for s in busy if s not in gone]
+    best = None
+    if full and min(sums[s] for s in full) > FREE*length:
+        busy = full
+        unit = clock.Q//8
+        for start in {max(sums[s] for s in busy), min(sums[s] for s in busy)}:
+            trial = -(-start//unit)*unit
+            for _ in range(3):
+                c = clock.decode(e, trial, sp, {**C, 'prune': DEEP}, 400)
+                end = max((x.on+x.duration for x in e if not x.skipped and x.heads), default=0)
+                end = -(-end//unit)*unit
+                if best is None or c < best[0]:
+                    best = c, trial
+                if end == trial or end <= FREE*length:
+                    break
+                trial = end
+    if best and best[0]+WORTH < cost:
+        clock.decode(e, best[1], sp, {**C, 'prune': DEEP}, 400)
+        return best
+    for x, *old in kept:
+        x.values, x.onset, x.on, x.duration, x.ratio, x.voice, x.skipped = old
+    return None
 
 
 HARD, WIDE, DEEP = 40., 2000, 40.
@@ -907,6 +971,56 @@ def small_heads(pages):
     return changed
 
 
+SMALL, GREY, ROW = .87, .93, 4                         # height of a small head beside a full one, the gap between the sizes, and the longest little group
+
+
+def leaning_heads(pages):
+    """Call small heads grace notes where a few of them lead into a full-sized note of their staff.
+
+    How much smaller an edition prints them differs, so the piece itself says what small is: its solid heads have to fall
+    into two sizes with next to nothing in between. Read as full notes, a few of them crowd a bar until its chords land on
+    each other. Rows of small notes that carry a bar by themselves are left to small_heads and to the clock."""
+    size = {}
+    for p in pages:
+        for h in p.heads:
+            if not clock.hollow(h):
+                sp = p.systems[h.system].staves[h.staff].space
+                size[id(h)] = h.h/sp, h.w/sp
+    if len(size) < 20:
+        return 0
+    tall, wide = np.percentile([v[0] for v in size.values()], 75), np.percentile([v[1] for v in size.values()], 75)
+    rel = {k: max(t/tall, w/wide) for k, (t, w) in size.items()}
+    tiny = {k for k, v in rel.items() if v < SMALL}
+    between = sum(SMALL <= v < GREY for v in rel.values())
+    if len(tiny) < 3 or between > .1*len(tiny) or len(tiny) > .4*len(rel):
+        return 0
+    changed = 0
+    for p in pages:
+        rows = defaultdict(list)
+        for h in p.heads:
+            rows[h.system, h.staff, h.bar].append(h)
+        for (i, r, _), hs in rows.items():
+            sp, at = p.systems[i].staves[r].space, []
+            for h in sorted(hs, key=lambda h: h.x):
+                if at and h.x-at[-1][0].x < .6*sp:
+                    at[-1].append(h)
+                else:
+                    at.append([h])
+            small = [all(h.grace or id(h) in tiny for h in c) for c in at]
+            k = 0
+            while k < len(at):
+                n = k
+                while n < len(at) and small[n]:
+                    n += 1
+                if k < n < len(at) and n-k <= ROW and at[n][0].x-at[n-1][0].x < 5*sp:
+                    for c in at[k:n]:
+                        for h in c:
+                            changed += not h.grace
+                            h.grace = True
+                k = n+1
+    return changed
+
+
 def grace_tail(page):
     """Reconsider a small detected head that continues two grace notes by step.
     Use its measured staff position. The neighbours only test its plausibility.
@@ -949,10 +1063,13 @@ def grace_tail(page):
 def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=None):
     global MOVE, SHORT, SIGN, STRAY, DOUBT, SUMS
     C = {**clock.COST, **(cost or {})}
+    context = bool(C.pop('section_context', False))
+    C.setdefault('alike', context)
     DOUBT, SUMS = C.pop('doubt', DOUBT), C.pop('sums', SUMS)
     MOVE, SHORT = C.pop('move', MOVE), C.pop('short', SHORT)
     C.setdefault('blank', BLANK)
     tie_rule = {**tie_rule, **{k[4:]: C.pop(k) for k in list(C) if k.startswith('tie_')}}
+    tie_rule.setdefault('section_context', context)
     if C.pop('joint_curves',True): tie_rule['competing_slurs']=True
     SIGN, STRAY = C.pop('sign', SIGN), C.pop('stray', STRAY)
     tell = tell or (lambda share: None)
@@ -985,8 +1102,12 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         cancelled(p, gray)
         crosses(p, gray)
     announced(pages)
-    if C.pop('sizes', True):
+    sizes = C.pop('sizes', True)
+    if sizes:
         small_heads(pages)
+    if sizes and C.pop('leaning', context):
+        leaning_heads(pages)
+    octave_runs, signs_own = C.pop('octave_runs', context), C.pop('signs_own', context)
     if C.pop('round4_grace', False):
         import structural4
         structural4.small_leaders(pages)
@@ -996,6 +1117,12 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     for page_index,((p, tokens, _), png) in enumerate(zip(data, pngs)):
         same_stem(p)
         extend_short_beamed_stem(p, png)
+        look = lru_cache(1)(lambda p=p, png=png: twins.resemblance(
+            pdfpages.picture(png), p.heads, float(np.median([s.space for y in p.systems for s in y.staves]))))
+        if octave_runs:
+            doubling.complete(p, look)
+        if signs_own:
+            doubling.unowned(p, look)
         if (count_flags or terminal_flags) and any(d['cls']=='flag' and d['conf']>=.8 for d in p.dets):
             import flag_count
             gray=pdfpages.picture(png)
@@ -1005,7 +1132,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         old_rests(p, lru_cache(1)(lambda png=png: pdfpages.picture(png)))
         rests = defaultdict(list) if second else None
         ev = clock.events(p, tokens, rests)
-        if tidy(p, ev):
+        if tidy(p, ev, context):
             if second:
                 rests.clear()
             ev = clock.events(p, tokens, rests)
@@ -1054,12 +1181,22 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         for c in pool.map(solve, range(len(items))):
             cost.append(c)
             tell(.45+.35*len(cost)/len(items))
+    cadenzas, in_turn = C.pop('cadenzas', context), C.pop('in_turn', context)
     if not known:
         L = list(L)
         runs = long_runs(pages)
         for n, (e, sp) in enumerate(items):
             if runs[n]:
                 continue                                  # the small notes fill what the others leave open
+            length = turns.even(e, round(L[n]*clock.Q), sp, lambda part, ticks: settle(part, ticks, sp, C)) if in_turn else None
+            if length:
+                clock.number(e)
+                L[n], cost[n] = length/clock.Q, min(cost[n], EVEN)
+                continue
+            free = unmeasured(e, round(L[n]*clock.Q), sp, C, cost[n]) if cadenzas and cost[n] > DOUBT else None
+            if free:
+                cost[n], L[n] = free[0], free[1]/clock.Q
+                continue
             short = partial([x for x in e if not x.skipped], round(L[n]*clock.Q))
             if short and cost[n] > SHORT:
                 c = settle(e, short, sp, C)
@@ -1081,7 +1218,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         grouping = beam_groups.revise(pages, pngs, items, L, cost, C, settle,
                                       theory_repair.snapshot, theory_repair.restore)
     placed_signs = [p.meters for p in pages]
-    naming = (C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)), C.pop('round7_separate_signs',True))
+    naming = (C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)), C.pop('round7_separate_signs',True), bool(C.pop('signs_around', context)))
     octave_edits = {}
     if C.pop('round4_octave_reserve',False):
         import structural4
@@ -1127,6 +1264,14 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         for n,proof in flag_count.apply_anchored(pages,items,L,flag_evidence,terminal=terminal_flags and not count_flags).items():
             habits.setdefault(n,dict(kind='flag count',why=[],pitch=None))['why'].append('independently counted flags with preserved following or bar-end anchor')
     habits.update(structural4.independent_dotted_lane(items,L))
+    if C.pop('pickups', context):
+        import alike
+        for n, (ev, sp) in enumerate(items):
+            moved = alike.pickups(ev, round(L[n]*clock.Q), sp)
+            if moved:
+                clock.number(ev)
+                habits.setdefault(n, dict(kind='pickup', cost=round(float(cost[n]), 2), why=[], pitch=None))
+                habits[n]['why'] = habits[n]['why'] + ['a short note leads into the next beat']
     evs = [[e for e in ev if not e.skipped] for ev, _ in items]
     taken = []
     ends = [d[2] for d in data]
@@ -1134,7 +1279,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         for n, proof in curves.repair_tied_hollow_chords(pages,ends,L,evs).items():
             habits.setdefault(n,dict(kind='tied chord geometry',why=[],pitch=None))['why'].append(str(proof))
     bars, ties = assemble(pages, ends, L, evs, None, tie_rule, taken)
-    return bars, L, dict(cost=cost, events=evs, pages=pages, ties=ties, signs=signs, edits=edits, habits=habits, ends=ends, tie_arcs=taken, flag_evidence=flag_evidence)
+    return bars, L, dict(section_context=context, cost=cost, events=evs, pages=pages, ties=ties, signs=signs, edits=edits, habits=habits, ends=ends, tie_arcs=taken, flag_evidence=flag_evidence)
 
 
 def song_truth(song):

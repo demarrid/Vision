@@ -7,6 +7,87 @@
 
 namespace Performer
 {
+std::vector<FTempo> Playable(const FScore& Score)
+{
+	constexpr double Hair = 1e-3;
+	constexpr size_t Row = 8;                 // so many steps in a row are a passage. A shorter burst can be a slip into the next beat
+	std::vector<FTempo> Written = Score.Tempos;
+	std::stable_sort(Written.begin(), Written.end(), [](const FTempo& A, const FTempo& B) { return A.Beat < B.Beat; });
+	struct FPlace { double Beat; int Low, High; };
+	std::map<std::pair<int, int>, std::vector<FPlace>> Hands;
+	{
+		std::vector<const FNote*> Order;
+		for (const auto& N : Score.Notes)
+			if (!(N.Marks & Grace) && N.Length > 0 && (N.Part >= int(Score.Programs.size()) || IsKeyboard(Score.Programs[N.Part]))) Order.push_back(&N);
+		std::stable_sort(Order.begin(), Order.end(), [](const FNote* A, const FNote* B) { return A->Beat < B->Beat; });
+		for (const FNote* N : Order)
+		{
+			auto& Places = Hands[{N->Part, N->Hand >= 0 ? N->Hand : int(N->Staff > 0)}];
+			if (!Places.empty() && N->Beat < Places.back().Beat + Hair) { Places.back().Low = std::min(Places.back().Low, N->Pitch); Places.back().High = std::max(Places.back().High, N->Pitch); }
+			else Places.push_back({N->Beat, N->Pitch, N->Pitch});
+		}
+	}
+	struct FSlow { double Factor, End; };
+	std::map<double, FSlow> Slower;           // whole quarters that take longer, and by how much
+	const auto BPM = [&Written](double Beat)
+	{
+		double Found = 120;
+		for (const auto& T : Written) { if (T.Beat > Beat + Hair) break; if (T.BPM > 0) Found = T.BPM; }
+		return Found;
+	};
+	const auto Bar = [&Score](double Beat)
+	{
+		const FBar* Found = nullptr;
+		for (const auto& B : Score.Bars) { if (B.Beat > Beat + Hair) break; Found = &B; }
+		return Found;
+	};
+	for (const auto& [Hand, Places] : Hands)
+		for (size_t i = 0; i + Row < Places.size(); ++i)
+		{
+			const double Beats = Places[i + Row].Beat - Places[i].Beat;
+			if (Beats > 4) continue;
+			double Least = 0;
+			for (size_t k = i; k < i + Row; ++k) Least += Places[k].High > Places[k].Low ? 1 / FastestChords : 1 / FastestRun;
+			const double Factor = Least / std::max(1e-6, Beats * 60 / BPM(Places[i].Beat));
+			if (Factor < 1.02) continue;
+			// Whole quarters of their bar, so that the pulse stays even inside the passage.
+			const FBar* Home = Bar(Places[i].Beat);
+			const double Zero = Home ? Home->Beat : 0;
+			for (double At = Zero + std::floor(Places[i].Beat - Zero + Hair); At < Places[i + Row - 1].Beat + Hair; At += 1)
+			{
+				const FBar* In = Bar(At);
+				if (In && In != Home) break;         // the next bar has windows of its own
+				FSlow& Cell = Slower.try_emplace(At, FSlow{1, In ? std::min(At + 1, std::max(At + Hair, In->Beat + In->Length)) : At + 1}).first->second;
+				Cell.Factor = std::max(Cell.Factor, std::min(Factor, 6.));
+			}
+		}
+	if (Slower.empty()) return Written;
+	std::vector<FTempo> Out;
+	for (const auto& T : Written)
+	{
+		auto In = Slower.upper_bound(T.Beat + Hair);
+		const bool bInside = In != Slower.begin() && T.Beat < (--In)->second.End - Hair;
+		Out.push_back({T.Beat, bInside ? float(T.BPM / In->second.Factor) : T.BPM});
+	}
+	for (auto It = Slower.begin(); It != Slower.end(); ++It)
+	{
+		Out.push_back({It->first, float(BPM(It->first) / It->second.Factor)});
+		const auto Next = std::next(It);
+		const double End = It->second.End;
+		if (Next != Slower.end() && Next->first < End + Hair) continue;
+		Out.push_back({End, float(BPM(End))});
+	}
+	// A mark of the page that stands at the same beat has been counted in. The later entry holds.
+	std::stable_sort(Out.begin(), Out.end(), [](const FTempo& A, const FTempo& B) { return A.Beat < B.Beat; });
+	std::vector<FTempo> One;
+	for (const auto& T : Out)
+	{
+		if (!One.empty() && T.Beat < One.back().Beat + Hair) One.back().BPM = T.BPM;
+		else One.push_back(T);
+	}
+	return One;
+}
+
 std::vector<FGraceGroup> GroupGraces(const std::vector<FGraceNote>& Graces)
 {
 	// By voice. Small notes that end a bar belong before those that open the next one, whatever their voices are called.
@@ -98,7 +179,11 @@ double RunStart(const FScore& Score, const std::vector<FGraceGroup>& All, const 
 		const double Left = Run.Beat - N.Beat;
 		Start = std::max(Start, N.Beat + (bTight ? .1 * Left : std::min(N.Length, .5 * Left)));
 	}
-	return Start;
+	// Where the bar leaves far more time than the row needs, the note before it is held and the row still flows.
+	double BPM = 120;
+	double Since = -1;
+	for (const auto& T : Score.Tempos) if (T.BPM > 0 && T.Beat < Run.Beat - Hair && T.Beat >= Since) { BPM = T.BPM; Since = T.Beat; }
+	return std::max(Start, Run.Beat - Run.Many() * SlowestRow * BPM / 60);
 }
 
 double LongAppoggiatura(const FNote& Small, const FNote& Main)

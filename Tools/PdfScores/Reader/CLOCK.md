@@ -4,9 +4,11 @@ The default PDF reader of the game since 30 December 2026, by the player's decis
 
 ## Game release and verification
 
-The current release is `round-trip-5`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
+The current release is `round-trip-6`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
 
 The normal PDF path and reader card call `USheetMusicParser::HasClockReading`. A saved score needs `count.txt` and a matching `release.txt`. On the next Clock open an old or unmarked reading is prepared again. The publisher writes a complete replacement in a temporary directory, preserves the previous folder under `Saved/Omr/clock/previous-readings` and restores it if the final rename fails. An explicit `-ClockScore` diagnostic still reads the specified cache directly.
+
+`round-trip-6` (January 2027) lets the surroundings of a place count for more. It came from listening to *Mazeppa* and K. 265, see [what listening found](#what-listening-to-mazeppa-and-k-265-found).
 
 `round-trip-3` (January 2027) knows small notes by their size. The detector takes many notes of a long small-note passage for full ones, and the clock then stacks them on one moment because the bar is full. `small_heads` compares the measured heads of the whole piece. Only where they fall into two clear sizes, and only for three or more small heads in a bar, does it call them small. `long_runs` keeps the printed length of a bar that such a passage fills. In one modern engraving with 260 small notes (`v331`) the reading went from 74 of them to 258, and everything else stayed the same. It has not been tried on the benchmark pages or in the built game.
 
@@ -270,6 +272,42 @@ On the 112 reference scores, run on the PC on 1 January 2027, the branch with th
 
 `census.py` sorts every wrong bar of the labelled scores by the mistake behind it. [CENSUS.md](CENSUS.md) has the ranking, the cause and the measured gain of each family corrected so far, the bars lost, the bars whose reference differs from the print, and what is left. Page geometry is now stored in `pages31`, so the first reading after this measures every page again. The release name has not changed, so a saved reading stays as it is until it is cleared or the name is changed.
 
+## What listening to Mazeppa and K. 265 found
+
+January 2027. Faults that were heard, where they came from, and what the reader does now. None of the rules knows a piece, an edition or a bar number. `test_context.py` holds a case for each.
+
+| Heard | Cause | Now |
+|---|---|---|
+| Cadenzas absurdly fast or slow | The bar was forced into the meter in force. Its first notes were squeezed together | `clockread.unmeasured` gives a run that overruns its bar by far the time that its printed values ask for. The player has a limit of its own, see [how fast a hand can go](../../../docs/playing-notes.md#how-fast-a-hand-can-go) |
+| A block chord of up to eleven neighbouring notes | The same fault. What did not fit landed together on the last moment of the bar. On these pages accidentals had no part in it | The same |
+| The same, and broken rhythm, where small notes lead into chords | Grace notes printed larger than two thirds of a full head were taken for full ones | `clockread.leaning_heads` takes the piece's own two sizes as the measure |
+| A steady section breaks its flow | Every bar was read alone | `alike.py` lays a strained bar beside the bars that look the same. A short pickup ends on its beat |
+| Octaves of both hands in turn sound together or limp | Each staff was given a time of its own | `turns.py` reads a row that both hands share as one line |
+| An octave loses a finger | The detector passed over a head, mostly on far ledger lines | `doubling.complete` looks again where the run says the head must stand |
+| Silence at the head of a variation, repeats one bar late | The gap between two repeat signs, with a new key or meter in it, was read as an empty bar | `clockread.tidy` closes it, and `marks.bar_lines` still finds the second sign |
+| A note struck twice | A doubtful curve was taken for a slur | `curves.link` ties a note that the curve leads back to, if no other note stands near its ends |
+| A lost sharp or natural | The detector half saw it | `pitch.traces` and `doubling.unowned`, see [THEORY.md](THEORY.md#how-much-the-surroundings-may-say) |
+
+Exact bars, as `bench.compare` counts them:
+
+| Pages | Before | Now | Lost |
+|---|---:|---:|---:|
+| *Mazeppa*, set afresh from an open transcription | 40 | 76 / 206 | 0 |
+| The same, made to look like a worn scan | 33 | 53 / 206 | 0 |
+| K. 265, set afresh | 322 | 323 / 325 | 0 |
+| The same, worn | 306 | 311 / 325 | 0 |
+| 13 OLiMPiC development songs, real scans | 515 | 519 / 579 | 0 |
+| 11 OLiMPiC test songs, real scans, used to correct two of the rules | 557 | 559 / 646 | 0 |
+| 11 other test songs, read once at the end | 584 | 584 / 663 | 0 |
+
+The gain is in piano music of this kind. Songs are hardly touched, and none of their bars got worse. K. 265 set afresh also had three empty bars too many before, and the repeat signs behind them stood one to three bars late.
+
+False chords of nine or more notes in *Mazeppa* went from 8 to none, clean and worn. In `v331` the reading gained four low octave notes that the print has, and nothing else changed.
+
+The pages set afresh were engraved by Verovio. They have collisions that no printed edition has, and the transcription of bars 24 to 31 and 57 to 60 has lengths of its own, so those bars cannot be judged there. The evidence was made without a graphics card, and `scipy` was replaced by two small filters. The benchmark of 7,508 bars and a build of the game have not been run with these rules.
+
+Still wrong: notes that left no ink, inner voices that move on behind a held chord, and a cadenza on a worn scan, where one bar of three comes out 1.4 times too long. The false third at the cadence of variation 1 did not appear on any page here.
+
 ## Meter-guided second look
 
 The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages26` (`pages20` before 1 January 2027, `pages21` to `pages25` for the readings measured that day). The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
@@ -476,7 +514,7 @@ About 3.4 seconds a page on one CPU core after detection: S.137 (116 pages) took
 
 ## Known limits
 
-- Cadenzas in full-size notes that do not fill the meter. Passages in small notes are read since `round-trip-3`, but a scan whose heads come in every size keeps the detector's word.
+- Cadenzas in full-size notes that do not fill the meter were squeezed into it until `round-trip-6`. Passages in small notes are read since `round-trip-3`, but a scan whose heads come in every size keeps the detector's word.
 - Beams whose tuplet is unmarked, when one note under them is misread (S.144 no. 3 bars 14-20, S.541 no. 3 bar 43).
 - Single "8" marks, and "8" under bass notes.
 - At that stage repeats and jumps were not played. Since `round-trip-1` they are.
@@ -513,3 +551,5 @@ Hashes: `Saved/Omr/clock/frozen-blind.sha256` for the blind score, `Saved/Omr/cl
 ## 2027-01-02 Round 4
 
 Round 4 advances publication to round-trip-6, distinguishes true native offer exhaustion from ordinary pruning, and keeps a narrow visible paired-octave free-span repair; see [ROUND4.md](ROUND4.md). Other experimental paths stay opt-in.
+
+Integration: the new section-context rules are opt-in via `cost={"section_context": True}` while their effect on the frozen and source-adjudicated full census is validated. Round 7 repairs remain the default.

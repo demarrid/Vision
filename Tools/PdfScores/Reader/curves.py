@@ -271,6 +271,12 @@ def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
     p = weighed([f for f, *_ in rows], rule['belief'])
     for k in repeated_curves(held, rows, arcs, spaces, right_edges):
         p[k] = max(p[k], rule['belief'])
+    low = rule.get('alone', ALONE) if rule.get('section_context', False) else float('inf')
+    for k, (f, _, a, z) in enumerate(rows):
+        # The note goes on without a gap, and neither end of the curve has another note to lead to. A slur needs two notes.
+        # Inside a beat a longer value would be printed instead of a tie, so there the curve is left alone.
+        if low <= p[k] < rule['belief'] and abs(a.end-z.at) < .001 and (a.bar != z.bar or z.at-a.at > .999) and f[7] and not f[11] and not f[12] and not f[13] and not any(z.struck):
+            p[k] = rule['belief']
     rejected=set()
     if rule.get('competing_slurs',False):
         slurs=slur_hypotheses(held,arcs,spaces,rule)
@@ -339,6 +345,7 @@ def belief(F):
     return 1/(1+np.exp(-TIED[None]-sum(w*F[:, FEATURES.index(k)] for k, w in TIED.items() if k)))
 
 
+ALONE = .3                                           # how likely a curve has to be that leads from a note to itself and to no other
 AGAINST, FOR = .45, .6                              # how clear it has to be to overrule the ends of the curve
 
 

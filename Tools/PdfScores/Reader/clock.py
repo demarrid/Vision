@@ -45,6 +45,7 @@ class Event:
     skipped: bool = False
     rest_box: tuple = ()                             # competing ink for a stemless head
     shake: tuple = ()                                # (first or second, strokes) of a tremolo between two chords
+    counted: dict = field(default_factory=dict)      # the value its beams show when they are counted in the ink alone
 
 
 def overlap(a, b):
@@ -389,6 +390,7 @@ def chord(g, staff, sp, beams):
             if not any(hollow(h) for h in g) and n < 6:
                 counted = printed_values({('eighth', '16th', '32nd', '64th', '128th')[n-1]: 1.}, blend([h.dotd for h in g]))
                 e.values = {k: (1-BANDS)*e.values.get(k, 0)+BANDS*counted.get(k, 0) for k in {*e.values, *counted}}
+                e.counted = counted
     elif stem:
         sx = x+.55*sp*stem
         top, low = min(h.y for h in g), max(h.y for h in g)

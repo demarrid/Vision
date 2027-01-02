@@ -23,6 +23,8 @@ Use the output directory printed by `verify.py`. It checks for failed pages, inv
 
 `python Tools/Performance/test_strokes.py` follows every written note of some hundred made-up passages to the keys that go down, in every mode and preset. It needs a C++ compiler and nothing else. `python Tools/Performance/check_attacks.py` looks for each strike in the sound. `python Tools/Performance/test_piano.py` checks touch, pedals and crowded passages of the piano with a made-up bank. `python Tools/Performance/test_harmony.py` checks what [harmony](playing-harmony.md) does to a performance, and `python Tools/PdfScores/Reader/test_cadences.py` where phrases close. [How good the piano and its playing are](performance-quality.md) keeps the results. [How written notes become strokes](playing-notes.md) has the rules they check.
 
+`python Tools/PdfScores/Reader/test_context.py` checks what the PDF reader takes from the bars and notes around a place: cadenzas, rows shared by both hands, octave runs, bars that look alike, grace notes by their size, and the gap between two repeat signs.
+
 ## Checking the drawn sheet
 
 `python Tools/PdfScores/Reader/test_clutter.py` lays out passages after K. 265 and Mazeppa with the game's own engraver, without the game. It fails if a tuplet number, bracket, beam, sign or word lies over something else, if one group is numbered twice, or if bars with the same rhythm are beamed or numbered differently. The passages are in `notation_cases.py`. They were written by hand to carry the figures of the pieces, and are not copied from an edition.

@@ -41,6 +41,23 @@ The neighbour comes from the key signature. A short sign takes the whole written
 
 An ornament ends where the grace notes after it begin.
 
+## How fast a hand can go
+
+A cadenza marked *ad libitum* has no tempo, and a reading of a page can put a passage into too little time. So both performers check every keyboard hand over eight steps in a row. Above 18 single notes a second, or 11 octaves or chords a second, the whole quarters of the bar that hold the passage take longer, until it can be played. The notes keep their beats, and everything else keeps its tempo. Two hands that take turns count as two hands.
+
+A long row of small notes in a bar that leaves it far more time than it needs does not crawl either: it takes at most 140 ms a note, and the note before it is held.
+
+Where the numbers come from:
+
+| What was measured | Result |
+| --- | --- |
+| [Five-finger melodies, skilled pianists](https://pmc.ncbi.nlm.nih.gov/articles/PMC3536780) | All managed 11.7 notes a second, one managed 16 |
+| [Two keys struck together again and again, 24 pianists](https://link.springer.com/10.1038/srep15750) | 6.0 to 7.8 a second at most |
+| Liszt's *Mazeppa*, 11 recordings in the [ASAP collection](https://github.com/fosfrancesco/asap-dataset), the cadenza | 8.6 to 13.2 notes a second on average. The fastest ten in a row 14.3 to 21.0, the slowest ten 3.5 to 6.5 |
+| The same recordings, octaves in bars 31 and 32 | 7.1 to 10.6 octaves a second in each hand. The fastest eight in a row 6.8 to 12.2 |
+
+The limits lie near the fast end of what has been recorded, so that a tempo somebody chose is hardly ever touched. The recordings were only used to measure these speeds. Nothing was learned from them.
+
 ## Jumps and loops
 
 At a bar line, playing begins just before the first strike that belongs to the bar. Grace notes before the beat and a melody that comes a little early are no longer cut off.

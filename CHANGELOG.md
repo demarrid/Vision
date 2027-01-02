@@ -15,4 +15,6 @@ Newest first. The part for a version is what players read before they update, so
 * A second voicing of the grand, to try beside the first: **Voicing** under the sound's controls. Its keys are even, a harder touch is always louder, and the pedal can be half down. The piano you know stays the one you hear until you change it.
 * **Harmonic phrasing** under **Interpretation** lets the playing follow the chords: it leans into a cadence, lets go on its last chord, brings out a suspension and changes the pedal with the harmony. It starts at 0, where nothing changes. The preset **Shaped by Harmony** has it on.
 * Jumping or looping to a bar starts with its grace notes.
+* Cadenzas are read from a PDF at their own length instead of being squeezed into one bar, and no hand is ever asked to play faster than a pianist can.
+* The PDF reader looks at the music around a bar before it decides. Steady passages stay steady, octaves that the hands play in turn no longer sound together, lost octave notes come back, and a new variation no longer starts with an empty bar. Scores you have read before are prepared again when you next open them.
 * The sheet is calmer. Equal rhythms are beamed alike, a tuplet is numbered once, and its number keeps clear of slurs, beams and notes.

@@ -56,8 +56,7 @@ public:
 			}
 		for (const auto& Hold : Holds)
 			for (int i = std::max(0, Hold.first - int(Hold.second * Steps)); i < Hold.first && i < N; ++i) Slow[i] *= 1.75;
-		std::vector<FTempo> Tempos = Score.Tempos;
-		std::stable_sort(Tempos.begin(), Tempos.end(), [](const FTempo& A, const FTempo& B) { return A.Beat < B.Beat; });
+		const std::vector<FTempo> Tempos = Playable(Score);
 		At.resize(N);
 		double T = 0, BPM = 120; size_t Next = 0;
 		for (int i = 0; i < N; ++i)
@@ -344,9 +343,7 @@ std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock
 	// Integrate the tempo map exactly, including changes between beat subdivisions.
 	Clock = {{0, 0}};
 	double SecondsPerBeat = .5;
-	auto Tempos = Score.Tempos;
-	std::stable_sort(Tempos.begin(), Tempos.end(), [](const FTempo& A, const FTempo& B) { return A.Beat < B.Beat; });
-	for (const auto& Marking : Tempos)
+	for (const auto& Marking : Playable(Score))
 	{
 		const auto Last = Clock.back();
 		if (Marking.Beat > Last.Beat) Clock.push_back({Last.Time + (Marking.Beat - Last.Beat) * SecondsPerBeat, Marking.Beat});

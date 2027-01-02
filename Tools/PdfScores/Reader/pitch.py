@@ -351,8 +351,13 @@ def seconds(owned, keys, accs):
 TRACE = .1                                           # a sign this doubtful counts where the same note has it in another octave
 
 
-def traces(owned, faint):
-    """Signs the detector half saw, in front of a note that has the same sign for certain elsewhere in the bar."""
+def traces(owned, faint, keys=(), context=False):
+    """Signs the detector half saw, in front of a note whose surroundings have the same sign for certain.
+
+    In the bar itself another octave of the note is enough. Beyond the bar, a passage that raises or lowers a note goes on
+    doing so: the leading note of a borrowed chord comes back with its sign, and moves on by a half step. So a faint sign
+    also counts where the same note has it within a few bars and the line then moves on in the sign's own direction. The
+    faint ink has to be there. A note without any is never changed."""
     found = []
     for s, hs, _ in owned:
         sp = s.space
@@ -360,8 +365,37 @@ def traces(owned, faint):
             near = [h for h in hs if h.printed is None and not h.grace and x1 - .2 * sp < h.x < x1 + 2.4 * sp and abs(h.y - y) < .4 * sp]
             if near:
                 h = min(near, key=lambda h: 2 * abs(h.y - y) + .22 * (h.x - x1))
-                if namesakes(h, a, owned): found.append((h, a))
+                if namesakes(h, a, owned) or context and abs(h.y - y) < LEVEL * sp and (recurs(h, a, owned) + leads(h, a, hs, keys, sp) >= 1 + (conf < HALF)): found.append((h, a))
     for h, a in found: h.printed = a
+
+
+NEARBY, HALF, LEVEL = 4, .2, .25                     # bars in which a sign that comes back speaks for a faint one, the confidence below which both hints are needed,
+                                                     # and how far off the height of its note such a sign may stand
+
+
+def recurs(h, a, owned):
+    """Whether the same note, in any octave, has this sign for certain in a bar close by."""
+    return any(o.printed == a and abs(o.bar - h.bar) <= NEARBY and not o.grace and (o.step - h.step) % 7 == 0 for _, hs, _ in owned for o in hs if o is not h)
+
+
+def usual(step, x, keys):
+    f, n = [v for at, v in keys if at <= x][-1], step % 7
+    return 1 if n in SHARPS[:max(0, f)] else -1 if n in FLATS[:max(0, -f)] else 0
+
+
+def leads(h, a, hs, keys, sp):
+    """Whether the note goes on by a half step in the direction in which the sign moves it, as a leading note does."""
+    if not keys: return False
+    way = a - usual(h.step, h.x, keys)
+    if not way: return False
+    way = 1 if way > 0 else -1
+    after = sorted((o for o in hs if not o.grace and h.x + .8 * sp < o.x < h.x + 12 * sp), key=lambda o: o.x)
+    for o in after[:6]:
+        if o.step == h.step + way:
+            b = o.printed if o.printed is not None else usual(o.step, o.x, keys)
+            return (SEMI[o.step % 7] + b - SEMI[h.step % 7] - a) * way % 12 == 1
+        if o.step == h.step: continue
+    return False
 
 
 def octaves(hs, sp):
@@ -399,7 +433,7 @@ def before_ottava_digit(h, heads, dets, a, b, direction, score, sp):
     return any(a<=q.x<=a+4*sp and q.x-h.x>1.3*sp for q in heads)
 
 
-def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3), separate_signs=True):
+def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3), separate_signs=True, context=False):
     """Fill in clef, step, alteration, octave and MIDI pitch of every head, with what carries over from page to page."""
     pages = [p for p in pages if p.systems]; G = [signs(p.systems, p.dets) for p in pages]
     L = [(sy, g[1].get(i, [])) for p, g in zip(pages, G) for i, sy in enumerate(p.systems)]
@@ -427,7 +461,7 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
                 for c, j, _, a, *_ in sorted(mine):
                     if hs[j].printed is None: hs[j].printed = a
                 owned.append((s, hs, mine))
-            seconds(owned, keys[i], accs); traces(owned, faint)
+            seconds(owned, keys[i], accs); traces(owned, faint, keys[i], context)
             for s, hs, mine in owned:
                 sp = s.space
                 if weak:

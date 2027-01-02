@@ -355,9 +355,12 @@ def bar_lines(P, rule):
                 if x < edges[0]+2.5*sp:
                     continue
                 # After the signature of a line the sign stands inside its first bar, before any note.
+                # So it does in the middle of a line, when a new key or meter stands between two sections.
                 j = max(range(len(edges)-1), key=lambda j: -abs(edges[j]-x) if j else (0 if x < edges[1]-3*sp and not P.before(i, 0, x) else -abs(edges[0]-x)))
+                if rule.get('section_context', False) and abs(edges[j]-x) > 2.5*sp:
+                    j = next((k for k in range(len(edges)-1) if edges[k] < x < min(edges[k+1]-3*sp, edges[k]+12.5*sp)), j)
                 n = P.number[i, j]
-                if abs(edges[j]-x) < 2.5*sp or j == 0 and not P.before(i, 0, x):
+                if abs(edges[j]-x) < 2.5*sp or (edges[j] < x and not P.before(i, j, x) if rule.get('section_context', False) else j == 0 and not P.before(i, 0, x)):
                     P.bars[n].repeat_start = True
             else:
                 k = min(range(1, len(edges)), key=lambda k: abs(edges[k]-x))
@@ -1373,7 +1376,7 @@ def wording(P, lines, rule, taken=()):
 def collect(info, L, value, pngs=None, rule=None, lines=None, looks=None, short=None):
     """[Page] with every sign in place. value(chord) names the printed note value."""
     from pitch import signs
-    rule = {**RULE, **(rule or {})}
+    rule = {**RULE, 'section_context': info.get('section_context', False), **(rule or {})}
     out, n, held, number, carried = [], 0, {}, [0], []
     taken = tied(info)
     for q, page in enumerate(info['pages']):

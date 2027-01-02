@@ -16,6 +16,7 @@ name, a reference or a bar number. Every edit is recorded, with why it was made,
 from collections import defaultdict
 from copy import copy
 import numpy as np
+import alike
 import beam_sums
 import clock
 import theory as T
@@ -349,6 +350,9 @@ def revisit(pages, items, L, costs, signs, C, settle, tell=None, pngs=None):
             costs[n] = c
         else:
             restore(base)
+    # Long passages keep one rhythm. Bars that look like their neighbours are read like them (alike.py).
+    if C.get('alike', False):
+        sums.update(alike.revise(items, L, costs, {k: v for k, v in C.items() if k != 'alike'}, settle, snapshot, restore))
     first = tones_of(items, measures)
     three = triplets(items, first, measures, T.passages(first, measures))
     for n, ((ev, sp), m) in enumerate(zip(items, measures)):
