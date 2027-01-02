@@ -243,12 +243,38 @@ def digit(d, sp):
     x0, y0, x1, y1 = d['xyxy']; w, h = x1 - x0, y1 - y0
     return d['cls'] == 'accid_sharp' and h < 1.5 * w and h < 1.8 * sp or d['cls'] == 'accid_dsharp' and h > 1.25 * w and d['conf'] < .75
 
-def accidentals(dets, sp, floor=.35, squiggle=0., gather=False):
+def separate_natural_flat(signs, sp):
+    """An independently observed natural overlaps a wide, uncertain flat box.
+    Trim only the shared left portion; retain both printed signs for their
+    individual heads rather than convert the whole box into a double flat.
+    """
+    for a in signs:
+        if a['cls'] != 'accid_flat' or a['conf'] < .65:
+            continue
+        l,t,r,b=a['xyxy']; votes=a.get('votes', {})
+        flat,double=votes.get('accid_flat',0.),votes.get('accid_dflat',0.)
+        if not (1.28*sp < r-l < 1.85*sp and 1.7*sp < b-t < 3*sp and flat>=double>=.20 and flat-double<.16):
+            continue
+        candidates=[]
+        for n in signs:
+            if n['cls']!='accid_natural' or n['conf']<.80:continue
+            nl,nt,nr,nb=n['xyxy']
+            overlap=nr-l
+            if (.25*sp<l-nl<.75*sp and .23*sp<overlap<.65*sp and
+                .55*sp<r-nr<1.23*sp and abs(nt-t)<.23*sp and abs(nb-b)<.35*sp):
+                candidates.append(n)
+        if len(candidates)==1:
+            a['xyxy']=[candidates[0]['xyxy'][2],t,r,b]
+    return signs
+
+
+def accidentals(dets, sp, floor=.35, squiggle=0., gather=False, separate_signs=True):
     """[(alteration, x0, y, x1, conf)], with two flats side by side read as one double flat.
     A sign lying on a rolled chord's wavy line can be asked for more confidence."""
     if gather: dets = [d for d in dets if not d['cls'].startswith('accid_')] + gathered(dets, sp)
     waves = [d['xyxy'] for d in dets if d['cls'] == 'arpeg' and d['conf'] > .3] if squiggle else []
     A = [dict(d) for d in unique([d for d in dets if d['cls'].startswith('accid_') and d['conf'] > min(.2, floor)], .5) if d['cls'][6:] in ALTER and not digit(d, sp)]
+    if separate_signs:separate_natural_flat(A,sp)
     F = sorted((d for d in A if d['cls'] == 'accid_flat'), key=lambda d: d['xyxy'][0]); gone = set()
     for i, a in enumerate(F):
         p = a['xyxy']
@@ -373,7 +399,7 @@ def before_ottava_digit(h, heads, dets, a, b, direction, score, sp):
     return any(a<=q.x<=a+4*sp and q.x-h.x>1.3*sp for q in heads)
 
 
-def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3)):
+def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3), separate_signs=True):
     """Fill in clef, step, alteration, octave and MIDI pitch of every head, with what carries over from page to page."""
     pages = [p for p in pages if p.systems]; G = [signs(p.systems, p.dets) for p in pages]
     L = [(sy, g[1].get(i, [])) for p, g in zip(pages, G) for i, sy in enumerate(p.systems)]
@@ -381,8 +407,8 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
     T = key_timeline(L, blank=blank); held_clef = {}; carry = False; k = 0
     for p, (clefs, _, meters) in zip(pages, G):
         Y, H, D = p.systems, p.heads, p.dets; p.lines, carry = settle(p.lines, Y, carry, *dashed); lines = p.lines; keys = p.keys = T[k:k + len(Y)]; k += len(Y); p.meters = meters
-        accs = accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), floor, squiggle, gather) if Y else []; by = defaultdict(list)
-        faint = [a for a in accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), TRACE, squiggle, gather) if a[4] < floor] if Y else []
+        accs = accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), floor, squiggle, gather, separate_signs) if Y else []; by = defaultdict(list)
+        faint = [a for a in accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), TRACE, squiggle, gather, separate_signs) if a[4] < floor] if Y else []
         weak = [d['xyxy'] for d in D if d['cls'] == 'accid_natural' and .2 < d['conf'] < floor]
         for h in H: by[h.system, h.staff].append(h)
         for i, sy in enumerate(Y):

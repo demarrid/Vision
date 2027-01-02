@@ -992,15 +992,16 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         structural4.small_leaders(pages)
     flag_evidence = {}
     count_flags = C.pop('round5_flag_count',False)
+    terminal_flags = C.pop('round7_terminal_flags',True)
     for page_index,((p, tokens, _), png) in enumerate(zip(data, pngs)):
         same_stem(p)
         extend_short_beamed_stem(p, png)
-        if count_flags and any(d['cls']=='flag' and d['conf']>=.8 for d in p.dets):
+        if (count_flags or terminal_flags) and any(d['cls']=='flag' and d['conf']>=.8 for d in p.dets):
             import flag_count
             gray=pdfpages.picture(png)
             if p.zoom != 1:
                 gray=cv2.resize(gray,None,fx=p.zoom,fy=p.zoom,interpolation=cv2.INTER_CUBIC)
-            if proof:=flag_count.revise(p,gray):flag_evidence[page_index]=proof
+            if proof:=flag_count.revise(p,gray,terminal=terminal_flags and not count_flags):flag_evidence[page_index]=proof
         old_rests(p, lru_cache(1)(lambda png=png: pdfpages.picture(png)))
         rests = defaultdict(list) if second else None
         ev = clock.events(p, tokens, rests)
@@ -1080,7 +1081,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         grouping = beam_groups.revise(pages, pngs, items, L, cost, C, settle,
                                       theory_repair.snapshot, theory_repair.restore)
     placed_signs = [p.meters for p in pages]
-    naming = (C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)))
+    naming = (C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)), C.pop('round7_separate_signs',True))
     octave_edits = {}
     if C.pop('round4_octave_reserve',False):
         import structural4
@@ -1122,13 +1123,16 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             habits.update(rule(items,L,cost,C))
     if C.pop('round4_octave_free',True) and not known:
         habits.update(structural4.octave_free(items,L,cost,pages))
-    if count_flags and flag_evidence:
-        for n,proof in flag_count.apply_anchored(pages,items,L,flag_evidence).items():
-            habits.setdefault(n,dict(kind='flag count',why=[],pitch=None))['why'].append('independently counted flags before existing following attack')
+    if (count_flags or terminal_flags) and flag_evidence:
+        for n,proof in flag_count.apply_anchored(pages,items,L,flag_evidence,terminal=terminal_flags and not count_flags).items():
+            habits.setdefault(n,dict(kind='flag count',why=[],pitch=None))['why'].append('independently counted flags with preserved following or bar-end anchor')
     habits.update(structural4.independent_dotted_lane(items,L))
     evs = [[e for e in ev if not e.skipped] for ev, _ in items]
     taken = []
     ends = [d[2] for d in data]
+    if C.pop('round7_hollow_ties', True):
+        for n, proof in curves.repair_tied_hollow_chords(pages,ends,L,evs).items():
+            habits.setdefault(n,dict(kind='tied chord geometry',why=[],pitch=None))['why'].append(str(proof))
     bars, ties = assemble(pages, ends, L, evs, None, tie_rule, taken)
     return bars, L, dict(cost=cost, events=evs, pages=pages, ties=ties, signs=signs, edits=edits, habits=habits, ends=ends, tie_arcs=taken, flag_evidence=flag_evidence)
 

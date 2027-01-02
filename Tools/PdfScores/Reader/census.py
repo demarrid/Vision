@@ -327,29 +327,32 @@ def looker(page, system, bar, heads, ref):
 
 # ---------------------------------------------------------------- a whole score
 
-def groups_of(reading, corrected=False):
+def groups_of(reading, corrected=False, reference_paths=None, voice_ties=False):
     """[(label, reference bars and lengths, read bars and lengths, first read bar, spelled bars)]: what bench compares in one go."""
     R, X, B = exact_bars.R, exact_bars.X, exact_bars.B
     name, bars, L, info = reading['name'], reading['bars'], reading['L'], reading['info']
+    override = lambda p: Path((reference_paths or {}).get(str(Path(p).resolve()), p))
+    if reference_paths is not None and not corrected:
+        raise ValueError('Adjudicated references require corrected semantics')
     if not name.startswith('ol:'):
         rows, known = [], True
         for f in X.refs[name]:
-            s = spelled(X.WORK/'refs'/f, corrected)
+            s = spelled(override(X.WORK/'refs'/f), corrected)
             known = known and s is not None
             rows += s or []
-        ref = B.load([X.WORK/'refs'/f for f in X.refs[name]], corrected_cues=True) if corrected else X.reference(name)
+        ref = B.load([override(X.WORK/'refs'/f) for f in X.refs[name]], corrected_cues=True, voice_ties=voice_ties) if corrected else X.reference(name)
         return [('', ref, (bars, L), 0, rows if known else None)]
     out, n = [], 0
     songs = R.songs_of(name[3:])
-    truth = [B.read_xml(R.OLIMPIC/(s+'.musicxml'), corrected_cues=True) for s in songs] if corrected else R.song_truth(name[3:])
+    truth = [B.read_xml(override(R.OLIMPIC/(s+'.musicxml')), corrected_cues=True, voice_ties=voice_ties) for s in songs] if corrected else R.song_truth(name[3:])
     for line, (page, song, (r, rl)) in enumerate(zip(info['pages'], songs, truth)):
         m = sum(len(sy.bars)-1 for sy in page.systems)
-        out.append((f'{line}.', (R.clean(r), rl), (bars[n:n+m], L[n:n+m]), n, spelled(R.OLIMPIC/(song+'.musicxml'), corrected)))
+        out.append((f'{line}.', (R.clean(r), rl), (bars[n:n+m], L[n:n+m]), n, spelled(override(R.OLIMPIC/(song+'.musicxml')), corrected)))
         n += m
     return out
 
 
-def examine(path, version="legacy"):
+def examine(path, version="legacy", reference_paths=None, voice_ties=False):
     """Everything about one score: its counts, and every wrong bar with its mistakes."""
     from clock import Q
     R, B = exact_bars.R, exact_bars.B
@@ -359,11 +362,11 @@ def examine(path, version="legacy"):
     number = {id(p): k for k, p in enumerate(info['pages'])}
     tied = {id(z.head) for _, z, _ in info['ties']}
     total, rows = Counter(), []
-    corrected = version == 'round2'
+    corrected = version in ('round2', 'adjudicated-v1')
     if corrected:
         import yardstick
         alternatives = yardstick.expanded_bars(reading)
-    for label, ref, hyp, first, spelling in groups_of(reading, corrected):
+    for label, ref, hyp, first, spelling in groups_of(reading, corrected, reference_paths, voice_ties):
         C, why, per = yardstick.compare(ref, hyp, alternatives[first:first+len(hyp[0])], name == 'op25no5') if corrected else B.compare(ref, hyp, name == 'op25no5')
         total.update(C)
         seen = set()
@@ -548,8 +551,8 @@ def main():
     p.add_argument('--reader', type=Path, default=exact_bars.HERE)
     p.add_argument('--data')
     p.add_argument('--only')
-    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves','round4_pickup','round4_grace','round4_free','round4_repeat','round4_octave_free','round4_octave_reserve','round4_alternation','round5_explicit_nine','round5_ottava','round5_flag_count'))
-    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves','round4_octave_free','round5_ottava','round5_explicit_nine'))
+    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves','round4_pickup','round4_grace','round4_free','round4_repeat','round4_octave_free','round4_octave_reserve','round4_alternation','round5_explicit_nine','round5_ottava','round5_flag_count','round7_terminal_flags','round7_separate_signs','round7_hollow_ties'))
+    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves','round4_octave_free','round5_ottava','round5_explicit_nine','round7_terminal_flags','round7_separate_signs','round7_hollow_ties'))
     p.add_argument('--no-copies', action='store_true')
     p.add_argument('--evidence', type=Path, help='Independent fresh detector evidence directory')
     p.add_argument('--geometry', type=Path, help='Independent geometry cache for fresh evidence')

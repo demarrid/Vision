@@ -43,7 +43,7 @@ def count(ink, stem, box, space, nearest_head_y):
     if support<2 or max(np.max(abs(a-b)) for a in peers for b in peers)>.45*sp:return None
     return n
 
-def revise(page,gray):
+def revise(page,gray,terminal=False):
     """Return evidence trace for a complete, strongly detected chord; no writes."""
     out=[];groups=defaultdict(list)
     flags=[d for d in page.dets if d['cls']=='flag' and d['conf']>=.8]
@@ -53,17 +53,21 @@ def revise(page,gray):
         if h.line is not None and h.line.beam<0:groups[id(h.line)].append(h)
     for hs in groups.values():
         if any(h.grace or h.kind not in OLD for h in hs):continue
+        if terminal and (len(hs)<2 or min(OLD[h.kind] for h in hs)!=2 or max(OLD[h.kind] for h in hs)>3):continue
         s=hs[0].line;row=page.systems[hs[0].system].staves[hs[0].staff];sp=row.space
+        # Downward return strokes form extra vertical intersections; the current
+        # slice counter is not a reliable count for that flag orientation.
+        if terminal and s.way != 1:continue
         nearest=min(h.y for h in hs) if s.way>0 else max(h.y for h in hs)
         boxes=[d for d in flags if abs(d['xyxy'][0]-s.x)<.5*sp and
-               (abs(d['xyxy'][1]-s.top)<.6*sp if s.way>0 else abs(d['xyxy'][3]-s.low)<.6*sp)]
+               (abs(d['xyxy'][1]-s.top)<(.95 if terminal else .6)*sp if s.way>0 else abs(d['xyxy'][3]-s.low)<(.95 if terminal else .6)*sp)]
         if len(boxes)!=1:continue
         d=boxes[0];n=count(ink,s,d['xyxy'],sp,nearest)
-        if n not in NAMES or n<=max(OLD[h.kind] for h in hs):continue
+        if n not in NAMES or (n!=3 if terminal else n<=max(OLD[h.kind] for h in hs)):continue
         out.append(dict(x=s.x,staff=hs[0].staff,system=hs[0].system,bar=hs[0].bar,original=[h.kind for h in hs],value=NAMES[n],flag_box=d['xyxy'],score=d['conf']))
     return out
 
-def apply_anchored(pages,items,lengths,evidence):
+def apply_anchored(pages,items,lengths,evidence,terminal=False):
     """Only shorten a proven isolated flagged event into its existing next attack.
 
     Keep the following anchor, every head, and all other onsets fixed; abstain
@@ -86,7 +90,14 @@ def apply_anchored(pages,items,lengths,evidence):
             end=e.on+e.duration
             if end>round(lengths[n]*Q):continue
             followers=[x for x in ev if x is not e and not x.skipped and x.staff==e.staff and x.voice==e.voice and x.on>=e.on]
-            if not followers or min(x.on for x in followers)!=end:continue
+            if terminal:
+                # Only a shared chord, an independently counted third flag,
+                # and an otherwise complete lane ending at the barline.
+                # Do not move a real next attack, invent rests or shorten a
+                # genuine two-flag chord.
+                if len(e.heads)<2 or e.duration!=Q//4 or unit!=Q//8 or followers or end!=round(lengths[n]*Q):continue
+                if any(x is not e and not x.skipped and x.staff==e.staff and x.voice==e.voice and x.x>e.x+.25*sp for x in ev):continue
+            elif not followers or min(x.on for x in followers)!=end:continue
             if any(x is not e and not x.skipped and x.staff==e.staff and x.voice==e.voice and x.on<e.on and x.on+x.duration>e.on for x in ev):continue
             old=(e.on,e.duration)
             e.on,e.duration=end-unit,unit

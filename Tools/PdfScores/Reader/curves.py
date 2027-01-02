@@ -409,3 +409,51 @@ def carry(a, z):
     if z.head.printed is None and z.head.alter != a.head.alter:
         z.head.alter = a.head.alter
         z.head.midi = 12*(z.head.step//7+1)+SEMI[z.head.step % 7]+z.head.alter+12*z.head.shift
+
+def repair_tied_hollow_chords(pages, ends, lengths, events):
+    """Where four or more distinct, near-horizontal curves attach every member
+    of two adjacent chord columns, a hollow-head centre a fraction of a space
+    lower than the corresponding solid head need not denote a new pitch.
+    Require an independently certain original ledger and an uncertain target.
+    Do not create heads/curves, change rhythm or apply to partial chord ties.
+    """
+    from clock import hollow
+    held, arcs, spaces, _ = gather(pages, ends, lengths, events)
+    by_event = {}
+    by_lane = {}
+    for h in held:
+        by_event.setdefault(id(h.event), []).append(h)
+    for g in by_event.values():
+        h=g[0]; by_lane.setdefault((h.system,h.event.staff,h.event.voice),[]).append(g)
+    evidence={}
+    for lane,groups in by_lane.items():
+        system=lane[0];sp=spaces[system]
+        for left,right in zip(sorted(groups,key=lambda g:g[0].at),sorted(groups,key=lambda g:g[0].at)[1:]):
+            if len(left)!=len(right) or len(left)<4:continue
+            a,z=left[0],right[0]
+            if a.page!=z.page or a.bar!=z.bar or abs(a.end-z.at)>.00001:continue
+            if any(hollow(h.head) for h in left) or not all(hollow(h.head) for h in right):continue
+            left=sorted(left,key=lambda h:h.head.y);right=sorted(right,key=lambda h:h.head.y)
+            if any(abs(h.head.y-k.head.y)>.42*sp or h.head.clef!=k.head.clef or h.head.shift!=k.head.shift for h,k in zip(left,right)):continue
+            wanted=[(h,k) for h,k in zip(left,right) if h.head.step!=k.head.step]
+            if not wanted or len(wanted)>=len(left):continue
+            if any(abs(h.head.step-k.head.step)!=1 or not getattr(h.head,'sure',False) or getattr(k.head,'sure',False)
+                   or k.head.printed is not None or h.head.conf<.9 or k.head.conf<.8 for h,k in wanted):continue
+            x0,x1=a.event.x,z.event.x
+            relevant=[]
+            for page,sy,box,conf,endpoint in arcs:
+                l,t,r,b=box
+                if page!=a.page or sy!=system or conf<.87 or not endpoint:continue
+                ly,ry,bow=endpoint
+                if not (-.15*sp<l-x0<1.55*sp and -.15*sp<x1-r<1.55*sp and abs(ly-ry)<.38*sp):continue
+                if ly<left[0].head.y-1.9*sp or ly>left[-1].head.y+1.9*sp:continue
+                relevant.append((ly,ry,bow,conf))
+            if len(relevant)!=len(left):continue
+            relevant.sort()
+            if any(not (.13*sp<(h.head.y-ly)*bow<1.65*sp and .13*sp<(k.head.y-ry)*bow<1.65*sp)
+                   for (ly,ry,bow,_),h,k in zip(relevant,left,right)):continue
+            for h,k in wanted:
+                old=k.head.midi
+                k.head.pos=h.head.pos;k.head.step=h.head.step;k.head.alter=h.head.alter;k.head.midi=h.head.midi
+                evidence.setdefault(z.bar,[]).append(dict(old=old,new=k.head.midi,reason='complete independently observed tied chord; uncertain hollow head centre',curve_count=len(relevant)))
+    return evidence

@@ -50,7 +50,7 @@ def mixed_cues(measure):
     return mixed
 
 
-def read_xml(path, played=False, corrected_cues=False):
+def read_xml(path, played=False, corrected_cues=False, voice_ties=False):
     path = Path(path)
     if path.suffix == '.mxl':
         z = zipfile.ZipFile(path)
@@ -80,11 +80,31 @@ def read_xml(path, played=False, corrected_cues=False):
                         pair_ = shake.setdefault((mi, v), [])
                         if sign.get('type') == 'start' and (not pair_ or pair_[-1][1]): pair_.append(([], [], int(sign.text or 0)))
                         if pair_: pair_[-1][sign.get('type') == 'stop'].append(Note(on, d, key, v, s)); continue
-                    if 'stop' in ties and (pi, key) in open_:
-                        i, k = open_[pi, key]; notes[i][k] = notes[i][k]._replace(dur=notes[i][k].dur + d)
-                    elif 'stop' not in ties:
-                        notes[mi].append(Note(on, d, key, v, s)); open_[pi, key] = (mi, len(notes[mi]) - 1)
-                    if 'start' not in ties: open_.pop((pi, key), None)
+                    # Adjudicated policy: explicit ties follow voice identity. A
+                    # simultaneous unison in another voice must not consume the
+                    # start. Keep the legacy policy selectable and unchanged.
+                    if voice_ties:
+                        link = (pi, v, key)
+                        prior = link if link in open_ else None
+                        if prior is None and 'stop' in ties:
+                            candidates = [k for k in open_ if k[0] == pi and k[-1] == key]
+                            if len(candidates) == 1:
+                                prior = candidates[0]
+                        target = open_.pop(prior, None) if prior is not None and 'stop' in ties else None
+                        if target is not None:
+                            i, k = target
+                            notes[i][k] = notes[i][k]._replace(dur=notes[i][k].dur+d)
+                        elif 'stop' not in ties:
+                            notes[mi].append(Note(on,d,key,v,s))
+                            target=(mi,len(notes[mi])-1)
+                        if 'start' in ties and target is not None:
+                            open_[link]=target
+                    else:
+                        if 'stop' in ties and (pi, key) in open_:
+                            i, k = open_[pi, key]; notes[i][k] = notes[i][k]._replace(dur=notes[i][k].dur + d)
+                        elif 'stop' not in ties:
+                            notes[mi].append(Note(on, d, key, v, s)); open_[pi, key] = (mi, len(notes[mi]) - 1)
+                        if 'start' not in ties: open_.pop((pi, key), None)
                 elif c.tag == 'note' and c.find('pitch') is not None:
                     if c.find('cue') is not None and c.find('chord') is None:
                         if corrected_cues: on = t
@@ -138,10 +158,10 @@ def read_midi(path):
         out[k].append(Note(t - bars[k][0], dur, p, (tr, '1'), (tr, '1')))
     return out, [b[1] for b in bars]
 
-def load(paths, played=False, corrected_cues=False):
+def load(paths, played=False, corrected_cues=False, voice_ties=False):
     notes, length = [], []
     for p in ([paths] if isinstance(paths, (str, Path)) else paths):
-        p = str(p); a, b = read_midi(p) if p.endswith(('.mid', '.midi')) else read_notes(p) if p.endswith('.notes') else read_xml(p, played, corrected_cues)
+        p = str(p); a, b = read_midi(p) if p.endswith(('.mid', '.midi')) else read_notes(p) if p.endswith('.notes') else read_xml(p, played, corrected_cues, voice_ties)
         notes += a; length += b
     seen = []
     for bar in notes:                                           # unisons count once
